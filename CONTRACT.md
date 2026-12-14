@@ -175,6 +175,7 @@ When executing a matched tool or `fab-*` plugin:
 - An install with `uv` fails when `uv` did not leave the program of the tool.
 - Python tool installs (`method: "uv"`) delegate to `uv tool install` (`--force` on upgrade). `uv` checks neither a digest nor a signature, so `--sha256` and `--pubkey` are errors there, and so is `--version` for a tool installed from a local directory.
 - Successful installs record version, method, binary path, source URL, the SHA256 of the downloaded asset (`sha256`) and, for binaries, the SHA256 of the installed file (`bin_sha256`) in `<config_dir>/lock.json` (schema `fab-lock-v1`).
+- `fab doctor` exits `1` when a tool does not start, when one of your registry is missing, and when one that `fab` installed is gone. A tool of the catalog that was never installed is listed as `missing` and is not a fault.
 - `fab doctor --verify-lock` compares `bin_sha256` with the file on disk. A mismatch fails, and so does an entry without `bin_sha256` (installed by v1.1.0 or earlier): reinstall it with `fab --online upgrade <tool>`.
 
 ### Signatures (`fab verify`)

@@ -4,6 +4,13 @@ All notable changes to `fab-cli` are documented in this file. The versions up to
 
 ## [Unreleased]
 
+## [v1.4.1] - 2026-12-14
+
+`fab doctor` is green for who has only what they need.
+
+### Fixed
+- `fab doctor` failed for who does not have every tool of the catalog, and `--verify-lock` and `--audit-env` with it: a file that had changed could not be told from a tool that was never installed. A missing tool counts when it is in your registry or `fab` installed it.
+
 ## [v1.4.0] - 2026-12-14
 
 `fab` states an answer only when it fits the question, and a check that could not judge is no longer a pass.

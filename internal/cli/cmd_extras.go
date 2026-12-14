@@ -413,6 +413,7 @@ Examples:
   fab version --json`,
 	"doctor": `fab doctor [--fast] [--verify-lock] [--audit-env] [--json]
 Check toolchain dependencies, registered tool health, lockfile integrity, and secret-file metadata.
+A tool of the catalog that you never installed is listed as missing and is not a failure.
   --fast         Check binary presence only (skip sub-tool probes)
   --verify-lock  Compare managed binaries with the digest recorded at install; fails on any mismatch or missing digest
   --audit-env    Metadata-only permission audit (<= 0600, never reads values) on config and file:// secret_refs

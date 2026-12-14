@@ -287,18 +287,25 @@ func cmdDoctor(ctx context.Context, streams IO, opts Options, mode posture.Mode,
 	}
 	wg.Wait()
 
-	for _, tc := range toolChecks {
-		if tc.Status != "ok" {
+	// Nobody needs the whole catalog: a tool of it that was never installed is said
+	// and is not a fault. One that fab installed and is gone is, like one of the user.
+	cfgDir := opts.ConfigDir
+	if cfgDir == "" {
+		cfgDir = registry.DefaultConfigDir()
+	}
+	lock, lockErr := installer.LoadLockfile(cfgDir)
+	optional := 0
+	for i, tc := range toolChecks {
+		name := reg.Tools[i].Name
+		if tc.Status == "missing" && reg.Tools[i].Source == "core" && lockErr == nil && lock.Entries[name].Name == "" {
+			optional++
+		} else if tc.Status != "ok" {
 			allOK = false
 		}
 		checks = append(checks, tc)
 	}
 
 	if verifyLock {
-		cfgDir := opts.ConfigDir
-		if cfgDir == "" {
-			cfgDir = registry.DefaultConfigDir()
-		}
 		for _, lc := range verifyLockfileBinaries(cfgDir) {
 			if lc.Status != "ok" {
 				allOK = false
@@ -308,10 +315,6 @@ func cmdDoctor(ctx context.Context, streams IO, opts Options, mode posture.Mode,
 	}
 
 	if auditEnv {
-		cfgDir := opts.ConfigDir
-		if cfgDir == "" {
-			cfgDir = registry.DefaultConfigDir()
-		}
 		for _, ac := range auditEnvMetadata(cfgDir) {
 			if ac.Status == "error" {
 				allOK = false
@@ -366,6 +369,9 @@ func cmdDoctor(ctx context.Context, streams IO, opts Options, mode posture.Mode,
 	fmt.Fprintln(streams.Stdout, stUI.Rule(72))
 	fmt.Fprintf(streams.Stdout, "  %s  %d/%d ok · %d error · %d missing\n",
 		stUI.Bar(okCount, len(checks), 20), okCount, len(checks), errCount, missCount)
+	if optional > 0 {
+		fmt.Fprintf(streams.Stdout, "  %s\n", stUI.Dim(fmt.Sprintf("%d of the missing are tools of the catalog that you never installed: none is needed (fab --online install <tool>)", optional)))
+	}
 	if !allOK {
 		return 1
 	}
