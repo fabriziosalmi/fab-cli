@@ -80,6 +80,12 @@ func Build(ctx context.Context, opts Options) (*Report, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(repos)+len(problems) == 0 {
+		if opts.Dir != "" {
+			return nil, fmt.Errorf("%w: there is none in %s", ErrNothing, output.Clean(opts.Dir))
+		}
+		return nil, fmt.Errorf("%w: git-infra lists none in use on this machine", ErrNothing)
+	}
 	rep := &Report{
 		Since: opts.Now.Add(-opts.Window), Repositories: len(repos), Retired: retired,
 		NeedsYou: []Item{}, Blocked: []Item{}, InProgress: []Item{}, Done: []Item{}, LeftBehind: []Item{},
@@ -178,7 +184,8 @@ func (r *Report) addPullRequests(ctx context.Context, opts Options, hosts map[st
 	}
 }
 
-func count(n int, one, many string) string {
+// Count is n with its noun.
+func Count(n int, one, many string) string {
 	if n == 1 {
 		return "1 " + one
 	}

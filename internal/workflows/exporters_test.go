@@ -68,7 +68,8 @@ func TestRunGateCoveragePartialAndExporters(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Strict mode must turn skipped checks into fail (verdict=fail).
+	// Strict mode must turn skipped checks into fail (verdict=fail), and they still
+	// did not run.
 	strictRep, err := RunGate(context.Background(), GateOptions{
 		Repo:      "sample-repo",
 		Dir:       tmp,
@@ -81,6 +82,9 @@ func TestRunGateCoveragePartialAndExporters(t *testing.T) {
 	}
 	if strictRep.Passed || strictRep.Verdict != "fail" {
 		t.Fatalf("expected strict gate to fail, got passed=%v verdict=%q", strictRep.Passed, strictRep.Verdict)
+	}
+	if strictRep.Coverage != "0/4" || strictRep.Executed != 0 || strictRep.Skipped != 4 {
+		t.Fatalf("checks that did not run count as run: %+v", strictRep)
 	}
 
 	// Export GitLab Code Quality JSON and JUnit XML.

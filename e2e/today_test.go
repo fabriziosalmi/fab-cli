@@ -177,6 +177,23 @@ func TestTodayFailsWhenAForgeDoesNotAnswer(t *testing.T) {
 	}
 }
 
+// A report about no repository would read as a quiet day.
+func TestTodayWithNothingToLookAt(t *testing.T) {
+	b := newTodayBench(t)
+	if code, stdout, _ := b.run("", nil, "today", "--dir", filepath.Join(b.root, "known")); code != 0 || !strings.Contains(stdout, "1 repository, last 24h") {
+		t.Errorf("one repository: exit %d, %s", code, stdout)
+	}
+	if code, stdout, stderr := b.run("", nil, "today", "--dir", t.TempDir()); code != 1 || stdout != "" || !strings.Contains(stderr, "no repository to look at: there is none in ") {
+		t.Errorf("an empty directory: exit %d, %q, %s", code, stdout, stderr)
+	}
+	for _, list := range []string{"[]", `[{"name":"elsewhere"}]`} {
+		b.writeExecutable("git-infra", "#!/bin/sh\n[ $# = 2 ] && echo '"+list+"' || echo '[]'\n")
+		if code, stdout, stderr := b.run("", nil, "today"); code != 1 || stdout != "" || !strings.Contains(stderr, "git-infra lists none") || !strings.Contains(stderr, "try: git-infra scan") {
+			t.Errorf("git-infra lists %s: exit %d, %q, %s", list, code, stdout, stderr)
+		}
+	}
+}
+
 func TestTodayUsage(t *testing.T) {
 	b := newTodayBench(t)
 	for _, args := range [][]string{{"--since", "0d"}, {"--since", "d"}, {"--since", "3"}, {"--since"}, {"--nope"}, {"--dir", filepath.Join(b.root, "missing")}} {

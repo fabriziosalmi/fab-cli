@@ -38,6 +38,8 @@ func judgeScanprivacy(exitCode int, out string) (string, string) {
 		return "pass", orFirstLine(verdict, out)
 	case exitCode == 1 && !strings.Contains(out, "**INCONCLUSIVE**"):
 		return "fail", orFirstLine(verdict, out)
+	case strings.Contains(out, "scanprivacy install-browser"):
+		return "skipped", "could not check: its browser is not installed (run 'scanprivacy install-browser')"
 	default:
 		return "skipped", "could not check: " + orFirstLine(lineWith(out, "The site was not loaded"), out)
 	}
@@ -62,7 +64,12 @@ func judgeCertmate(exitCode int, out string) (string, string) {
 	if exitCode == 0 {
 		return "pass", firstLine(out)
 	}
-	return "skipped", "could not check: " + firstLine(out)
+	detail := firstLine(out)
+	if strings.Contains(detail, "cannot reach server") {
+		detail, _, _ = strings.Cut(detail, ": [") // the error of the system, cut at the width of a terminal
+		detail += " (it asks your CertMate server: set CERTMATE_URL and CERTMATE_TOKEN)"
+	}
+	return "skipped", "could not check: " + detail
 }
 
 func lineWith(out string, prefixes ...string) string {
@@ -141,11 +148,10 @@ func RunEUCheck(ctx context.Context, opts EUCheckOptions) (*EUCheckReport, error
 
 	checked := 0
 	for _, res := range results {
-		switch res.Status {
-		case "fail":
+		if res.Status == "fail" {
 			rep.Passed = false
-			checked++
-		case "pass":
+		}
+		if !res.NotRun {
 			checked++
 		}
 		rep.Checks = append(rep.Checks, res)

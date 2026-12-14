@@ -71,13 +71,29 @@ func TestRunEUCheckTellsNotCheckedFromFailed(t *testing.T) {
 	if rep.Checks[1].Detail != "Verdict: CONFORMANT" {
 		t.Fatalf("the detail must be the verdict: %+v", rep.Checks[1])
 	}
-	if run(true).Passed {
-		t.Fatal("--strict accepted a tool that could not check")
+	if rep := run(true); rep.Passed || rep.Coverage != "2/3" || rep.Checks[2].Status != "fail" {
+		t.Fatalf("--strict must fail on a tool that could not check, and not count it as one that did: %+v", rep)
 	}
 
 	writeFakeBin(t, binDir, "scanprivacy", "#!/bin/sh\necho '**INCONCLUSIVE** not conformant'\necho 'The site was not loaded'\nexit 1\n")
 	writeFakeBin(t, binDir, "agssh", "#!/bin/sh\necho 'unscannable'\nexit 3\n")
 	if rep := run(false); rep.Passed || rep.Coverage != "0/3" {
 		t.Fatalf("nothing was checked and it passed: %+v", rep)
+	}
+}
+
+// What these two print when they are just installed: the reader needs the way
+// out, not the first line of the error.
+func TestEUCheckSaysWhatItsToolsNeed(t *testing.T) {
+	status, detail := judgeScanprivacy(3, "scanprivacy: the Chromium build this engine drives is not installed.\n  scanprivacy install-browser\nInstalling the package installs the driver, not the browser.\n")
+	if status != "skipped" || detail != "could not check: its browser is not installed (run 'scanprivacy install-browser')" {
+		t.Errorf("scanprivacy without its browser: %s, %s", status, detail)
+	}
+	status, detail = judgeCertmate(1, "\nerror: cannot reach server at http://localhost:8000: [Errno 61] Connection \nrefused\n")
+	if status != "skipped" || detail != "could not check: error: cannot reach server at http://localhost:8000 (it asks your CertMate server: set CERTMATE_URL and CERTMATE_TOKEN)" {
+		t.Errorf("certmate without a server: %s, %s", status, detail)
+	}
+	if _, detail = judgeCertmate(1, "error: certificate not found"); detail != "could not check: error: certificate not found" {
+		t.Errorf("a server that answers: %s", detail)
 	}
 }

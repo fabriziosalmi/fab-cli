@@ -10,8 +10,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -29,8 +34,14 @@ jobs:
         with:
           go-version: ${{ matrix.go }}
 
+      - name: Formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          echo "$unformatted"
+          test -z "$unformatted"
+
       - name: Vet
-        run: go vet ./...
+        run: go vet ./... && go vet -tags e2e ./e2e
 
       - name: Unit and contract tests (-race)
         run: go test -race -count=1 ./...

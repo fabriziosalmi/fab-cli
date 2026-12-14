@@ -50,6 +50,9 @@ func cmdToday(ctx context.Context, streams IO, opts Options, mode posture.Mode, 
 	if errors.Is(err, today.ErrNoList) {
 		return emitErrorHint(streams, opts.JSON, "today", mode, output.ErrToolMissing, err.Error(), "fab today --dir <where you keep them>")
 	}
+	if errors.Is(err, today.ErrNothing) && tOpts.Dir == "" {
+		return emitErrorHint(streams, opts.JSON, "today", mode, output.ErrRuntime, err.Error(), "git-infra scan, or fab today --dir <where you keep them>")
+	}
 	if err != nil {
 		return emitError(streams, opts.JSON, "today", mode, output.ErrRuntime, err.Error())
 	}
@@ -84,7 +87,7 @@ func printToday(w io.Writer, rep *today.Report, opts today.Options) {
 	all := opts.All
 	st := ui.NewStyle(w, false)
 	fmt.Fprintf(w, "%s  %s\n", st.Bold(opts.Now.Format("Mon 2 Jan")),
-		st.Dim(fmt.Sprintf("%d repositories, last %s", rep.Repositories, window(opts.Window))))
+		st.Dim(fmt.Sprintf("%s, last %s", today.Count(rep.Repositories, "repository", "repositories"), window(opts.Window))))
 
 	width := 0
 	sections := []struct {
@@ -133,10 +136,10 @@ func printToday(w io.Writer, rep *today.Report, opts today.Options) {
 		fmt.Fprintln(w, "Nothing moved.")
 	}
 	if n := len(rep.LeftBehind); n > 0 && !all {
-		fmt.Fprintf(w, "Left behind: older unfinished work in %d repositories, not counting old branches (fab today --all)\n", distinctRepos(rep.LeftBehind))
+		fmt.Fprintf(w, "Left behind: older unfinished work in %s, not counting old branches (fab today --all)\n", today.Count(distinctRepos(rep.LeftBehind), "repository", "repositories"))
 	}
 	if n := len(rep.Bots); n > 0 {
-		fmt.Fprintf(w, "Bots: %d pull requests open in %d repositories\n", n, distinctRepos(rep.Bots))
+		fmt.Fprintf(w, "Bots: %s open in %s\n", today.Count(n, "pull request", "pull requests"), today.Count(distinctRepos(rep.Bots), "repository", "repositories"))
 	}
 	if !rep.PullRequestsAsked {
 		fmt.Fprintln(w, "Not checked: pull requests, they need the network (fab --online today)")

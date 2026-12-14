@@ -1,0 +1,31 @@
+name: Wrong or missing answer
+description: A question that fab answers badly, or a command that is missing
+labels: [enhancement]
+body:
+  - type: input
+    id: question
+    attributes:
+      label: The question, as you typed it
+    validations:
+      required: true
+  - type: textarea
+    id: got
+    attributes:
+      label: What fab answered
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: wanted
+    attributes:
+      label: What the right answer is
+      description: The command that you would have wanted, if you know it
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `fab --version`
+    validations:
+      required: true

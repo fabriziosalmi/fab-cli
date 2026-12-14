@@ -60,7 +60,7 @@ func pullRequests(ctx context.Context, hosts map[string][]string) (prs []pullReq
 			}
 		}
 		if others > 0 {
-			notAsked = append(notAsked, fmt.Sprintf("%s: %s of other owners", host, count(others, "repository", "repositories")))
+			notAsked = append(notAsked, fmt.Sprintf("%s: %s of other owners", host, Count(others, "repository", "repositories")))
 		}
 	}
 	return prs, notAsked, problems

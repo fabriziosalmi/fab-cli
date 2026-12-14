@@ -58,6 +58,9 @@ type GateCheckResult struct {
 	ExitCode   int    `json:"exit_code"`
 	DurationMs int64  `json:"duration_ms"`
 	Detail     string `json:"detail,omitempty"`
+	// NotRun is true when the check could not run. With --strict its status is
+	// fail, and it still does not count as one that ran.
+	NotRun bool `json:"not_run,omitempty"`
 	// Findings lists what blocks, when the tool says it in a report.
 	Findings []string `json:"findings,omitempty"`
 }
@@ -193,6 +196,19 @@ var errNotRegistered = errors.New("not registered in git-infra")
 
 var notRegistered = regexp.MustCompile(`(?m)^Repo not found\b`)
 
+// gitInfraError says why git-infra gave no answer about repo, and what to do
+// when the reason is that it was never told about it.
+func gitInfraError(command, repo string, cmd *exec.Cmd, err error, said string) error {
+	said = strings.TrimSpace(said)
+	if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 1 && notRegistered.MatchString(said) {
+		return fmt.Errorf("repo %q is %w (run 'git-infra scan')", repo, errNotRegistered)
+	}
+	if said == "" {
+		said = err.Error()
+	}
+	return fmt.Errorf("git-infra %s %s: %s", command, repo, said)
+}
+
 func queryGitInfraStatus(ctx context.Context, binDir, repo string, online bool) (*GitInfraStatus, bool, error) {
 	giBin, err := installer.LookBinary(binDir, "git-infra")
 	if err != nil {
@@ -202,14 +218,7 @@ func queryGitInfraStatus(ctx context.Context, binDir, repo string, online bool) 
 	cmd := toolCommand(ctx, online, giBin, "status", repo, "--json")
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {
-		said := strings.TrimSpace(errOut.String() + out.String())
-		if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 1 && notRegistered.MatchString(said) {
-			return nil, true, fmt.Errorf("repo %q is %w (run 'git-infra scan')", repo, errNotRegistered)
-		}
-		if said == "" {
-			said = err.Error()
-		}
-		return nil, true, fmt.Errorf("git-infra status %s: %s", repo, said)
+		return nil, true, gitInfraError("status", repo, cmd, err, errOut.String()+out.String())
 	}
 	var st GitInfraStatus
 	if err := json.Unmarshal(out.Bytes(), &st); err != nil {
@@ -227,7 +236,7 @@ func queryGitInfraTest(ctx context.Context, binDir, repo string, online bool) (*
 	cmd := toolCommand(ctx, online, giBin, "test", repo, "--json")
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("git-infra test %s: %s", repo, strings.TrimSpace(errOut.String()+out.String()))
+		return nil, gitInfraError("test", repo, cmd, err, errOut.String()+out.String())
 	}
 	var res GitInfraTest
 	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
@@ -313,7 +322,7 @@ func finalizeGateReport(report *GateReport) {
 		if c.StableID == "" {
 			c.StableID = ComputeStableID(report.Repo, c.Tool, c.Status, c.Detail)
 		}
-		if c.Status == "skipped" {
+		if c.NotRun {
 			skipped++
 		} else {
 			executed++
@@ -325,11 +334,11 @@ func finalizeGateReport(report *GateReport) {
 	report.Coverage = fmt.Sprintf("%d/%d", executed, report.Total)
 	report.Partial = skipped > 0
 	switch {
+	case !report.Passed:
+		report.Verdict = "fail"
 	case executed == 0:
 		report.Passed = false
 		report.Verdict = "not checked"
-	case !report.Passed:
-		report.Verdict = "fail"
 	case report.Partial:
 		report.Verdict = "partial"
 	default:
@@ -395,6 +404,7 @@ func RunGate(ctx context.Context, opts GateOptions) (*GateReport, error) {
 			Status:     st,
 			DurationMs: time.Since(giStart).Milliseconds(),
 			Detail:     "git-infra not found on PATH",
+			NotRun:     true,
 		})
 	} else if giErr != nil {
 		st := "warn"
@@ -495,6 +505,7 @@ func runGateTool(ctx context.Context, binDir, dir string, strict, online bool, s
 			Status:     st,
 			DurationMs: time.Since(start).Milliseconds(),
 			Detail:     fmt.Sprintf("binary %q not installed", spec.binary),
+			NotRun:     true,
 		}
 	}
 
@@ -515,7 +526,7 @@ func runGateTool(ctx context.Context, binDir, dir string, strict, online bool, s
 		res.ExitCode = run.exitCode
 		judgeRun(ctx, &res, spec, run, base, runIn)
 	}
-	if strict && res.Status == "skipped" {
+	if res.NotRun = res.Status == "skipped"; res.NotRun && strict {
 		res.Status = "fail"
 	}
 	res.Detail = output.Clean(res.Detail)

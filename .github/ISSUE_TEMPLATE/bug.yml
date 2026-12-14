@@ -1,0 +1,34 @@
+name: Bug
+description: fab does something different from what it says it does
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Do not paste secrets, tokens or private host names. A vulnerability goes to the private form, not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: The command and its whole output
+      render: sh
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `fab --version`
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: macOS 26 arm64, Debian 13 amd64
+    validations:
+      required: true

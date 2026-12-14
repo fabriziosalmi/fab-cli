@@ -123,7 +123,7 @@ func (f *finding) addTree(r repository, t worktree, s treeState, since time.Time
 			op.What = "conflicts not resolved"
 		}
 		if s.conflicts > 0 {
-			op.What += ", " + count(s.conflicts, "file", "files") + " in conflict"
+			op.What += ", " + Count(s.conflicts, "file", "files") + " in conflict"
 		}
 		f.blocked = append(f.blocked, op)
 	}
@@ -133,7 +133,7 @@ func (f *finding) addTree(r repository, t worktree, s treeState, since time.Time
 		f.blocked = append(f.blocked, ship)
 	}
 	if s.changed > 0 {
-		it.Kind, it.When, it.What = KindUncommitted, s.newest, count(s.changed, "file", "files")+" not committed"
+		it.Kind, it.When, it.What = KindUncommitted, s.newest, Count(s.changed, "file", "files")+" not committed"
 		f.open = append(f.open, it)
 	}
 }
@@ -157,7 +157,7 @@ func (l *looker) addBranch(ctx context.Context, f *finding, dir string, it Item,
 		if ahead, err = l.count(ctx, dir, ref, "--not", where); err != nil || ahead == 0 {
 			return err
 		}
-		it.Kind, it.What = KindUnpushed, count(ahead, "commit", "commits")+" not pushed"+note
+		it.Kind, it.What = KindUnpushed, Count(ahead, "commit", "commits")+" not pushed"+note
 		if old {
 			f.open = append(f.open, it)
 		} else {
@@ -184,7 +184,7 @@ func (l *looker) addBranch(ctx context.Context, f *finding, dir string, it Item,
 	if err != nil || n == 0 {
 		return err
 	}
-	it.Kind, it.What = KindBranch, count(n, "commit", "commits")+" not in "+lay.main.name()
+	it.Kind, it.What = KindBranch, Count(n, "commit", "commits")+" not in "+lay.main.name()
 	switch {
 	case len(lay.remotes) == 0:
 	case b.upstream == "":
@@ -352,7 +352,7 @@ func (l *looker) done(ctx context.Context, r repository, main mainBranch) ([]Ite
 	if people == 0 {
 		return nil, nil // what only bots did is not news
 	}
-	it.What = count(people, "commit", "commits") + ": " + it.What
+	it.What = Count(people, "commit", "commits") + ": " + it.What
 	if bots > 0 {
 		it.What += fmt.Sprintf(" (and %d by bots)", bots)
 	}

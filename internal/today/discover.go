@@ -22,6 +22,10 @@ import (
 // ErrNoList means that nothing says where the repositories are.
 var ErrNoList = errors.New("git-infra is not installed, so nothing says where your repositories are")
 
+// ErrNothing means that there was no repository to look at. A report about none
+// would read as one where nothing happened.
+var ErrNothing = errors.New("no repository to look at")
+
 type repository struct {
 	name string
 	path string

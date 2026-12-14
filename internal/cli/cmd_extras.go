@@ -466,7 +466,7 @@ Looks at the repositories of git-infra and at the ones beside them, with all the
   --dir PATH      Look in PATH, two levels deep, instead of asking git-infra
 With --online it also reads the open pull requests, through gh and glab and the login they have, and says about which repositories it did not ask.
 Offline, the remote branches are as of the last git fetch. CI results are not read.
-Exit 1 when something could not be read: the list may miss something.
+Exit 1 when something could not be read: the list may miss something. The same when there is no repository to look at.
 Examples:
   fab today
   fab --online today --since 3d
@@ -485,6 +485,7 @@ Examples:
 	"eu-check": `fab --online eu-check [--strict] <domain|url>
 Parallel EU compliance and edge audit (scanprivacy + agssh + certmate). Blocked in airgap unless --online.
 Verdicts: pass, fail, partial (some checks could not run), not checked (none ran, exit 1).
+scanprivacy needs its browser (scanprivacy install-browser), and certmate your CertMate server (CERTMATE_URL, CERTMATE_TOKEN).
   --strict  A check that cannot run is a failure
 Examples:
   fab --online eu-check example.com

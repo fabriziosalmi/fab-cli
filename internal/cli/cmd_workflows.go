@@ -573,7 +573,7 @@ func cmdEUCheck(ctx context.Context, streams IO, opts Options, mode posture.Mode
 		st := ui.NewStyle(streams.Stdout, false)
 		verdict := "pass"
 		switch {
-		case strings.HasPrefix(rep.Coverage, "0/"):
+		case strings.HasPrefix(rep.Coverage, "0/") && !strict:
 			verdict = "not checked"
 		case !rep.Passed:
 			verdict = "fail"

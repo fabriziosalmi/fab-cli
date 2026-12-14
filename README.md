@@ -1,5 +1,7 @@
 # fab
 
+[![CI](https://github.com/fabriziosalmi/fab-cli/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fabriziosalmi/fab-cli/actions/workflows/ci.yml)
+
 One command in front of many: ask for a command in plain words, check a repository before a push, and run your tools without network unless you say so. It is a single Go binary with no dependencies, for macOS and Linux, and an MCP server for AI agents. The commands answer in English and in Italian; most of the articles that you can add are in Italian.
 
 ```sh
@@ -34,7 +36,8 @@ The zsh completion also lets you type `?` and apostrophes in a question as they 
 | Answers with an article (`ask`, `code`), fixes in `explain` | `fab --online airlock` |
 | `repo`, `define` | The two other knowledge bases, below |
 | `gate` | At least one of its checkers: `fab --online install l0-git` and `fab --online install def0`. [slopless](https://github.com/fabriziosalmi/slopless) is installed from its repository: the npm package with the same name is another project |
-| `ship`, `guard`, `today` without `--dir` | [git-infra](https://github.com/fabriziosalmi/git-infra), the registry that knows how each of your repositories is tested |
+| `ship`, `guard`, `today` without `--dir` | [git-infra](https://github.com/fabriziosalmi/git-infra), the registry that knows how each of your repositories is tested. `git-infra scan` fills it |
+| `eu-check` | Its three tools, from the catalog. `scanprivacy` also wants its browser (`scanprivacy install-browser`), and `certmate` asks your own [CertMate](https://github.com/fabriziosalmi/certmate) server (`CERTMATE_URL`, `CERTMATE_TOKEN`). What cannot run is left out of the verdict, and `fab` says so |
 
 ## Questions
 
@@ -145,4 +148,4 @@ make test-recipes # every built-in command against the programs installed here (
 make eval         # the search on the question sets of fabgpt-faq, cloned beside this repository
 ```
 
-[CONTRACT.md](CONTRACT.md) defines exit codes, JSON output and guarantees. Vulnerabilities: [SECURITY.md](SECURITY.md). License: [MIT](LICENSE).
+[CONTRACT.md](CONTRACT.md) defines exit codes, JSON output and guarantees. How to contribute: [CONTRIBUTING.md](CONTRIBUTING.md). Vulnerabilities: [SECURITY.md](SECURITY.md). License: [MIT](LICENSE).

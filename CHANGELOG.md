@@ -4,6 +4,22 @@ All notable changes to `fab-cli` are documented in this file. The versions up to
 
 ## [Unreleased]
 
+## [v1.4.2] - 2026-12-14
+
+The first steps say what to do next, and a check that did not run is not counted.
+
+### Added
+- How to contribute, a code of conduct, forms for issues and pull requests, code scanning and updates of the pinned actions.
+
+### Changed
+- `fab today` with no repository to look at is an error, with what to do: `git-infra` lists none, or there is none in `--dir`. It said "Nothing moved" and exited `0`.
+
+### Fixed
+- With `--strict`, `coverage` of `fab gate` and `fab eu-check` counted as run the checks that could not run: `3/3` with one tool that worked. Such a check now has `not_run: true`, also without `--strict`.
+- `fab ship` and `fab guard on` on a repository that `git-infra` does not know said only "Repo not found". They say to run `git-infra scan`, as `fab gate` did.
+- `fab eu-check` says what its tools miss on a new machine: the browser of `scanprivacy`, and a CertMate server for `certmate`.
+- "1 repositories" in `fab today`.
+
 ## [v1.4.1] - 2026-12-14
 
 `fab doctor` is green for who has only what they need.

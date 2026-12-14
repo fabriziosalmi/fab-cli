@@ -155,6 +155,25 @@ func TestShipSaysThatARepositoryIsRetired(t *testing.T) {
 	}
 }
 
+func TestShipSaysHowToRegisterARepository(t *testing.T) {
+	binDir := t.TempDir()
+	t.Setenv("PATH", binDir+":/usr/bin:/bin")
+	for script, want := range map[string]string{
+		"echo 'Repo not found.' >&2; exit 1":  `repo "new" is not registered in git-infra (run 'git-infra scan')`,
+		"echo 'Repo not found.' >&2; exit 70": "git-infra test new: Repo not found.",
+		"exit 3":                              "git-infra test new: exit status 3",
+	} {
+		writeFakeBin(t, binDir, "git-infra", "#!/bin/sh\n"+script+"\n")
+		rep, err := RunShip(context.Background(), ShipOptions{Repo: "new", Dir: t.TempDir(), BinDir: binDir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rep.Ready || rep.Reason != want {
+			t.Errorf("%s: ready=%v, reason %q, want %q", script, rep.Ready, rep.Reason, want)
+		}
+	}
+}
+
 func TestGateFailsOnAnAnswerItCannotRead(t *testing.T) {
 	binDir := t.TempDir()
 	t.Setenv("PATH", binDir+":/usr/bin:/bin")

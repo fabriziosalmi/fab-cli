@@ -723,6 +723,19 @@ func TestE2EExplainAndMCPServer(t *testing.T) {
 	}
 }
 
+func TestE2EEUCheckStrictWithoutTools(t *testing.T) {
+	sb := newSandbox(t)
+	for _, c := range []struct{ flag, verdict string }{{"", "NOT CHECKED  coverage=0/3"}, {"--strict", "FAIL  coverage=0/3"}} {
+		args := []string{"--online", "eu-check", "example.eu"}
+		if c.flag != "" {
+			args = append(args, c.flag)
+		}
+		if code, stdout, stderr := sb.run("", nil, args...); code != 1 || !strings.Contains(stdout, c.verdict) {
+			t.Errorf("eu-check %s: exit %d, want %q in\n%s%s", c.flag, code, c.verdict, stdout, stderr)
+		}
+	}
+}
+
 func TestE2EEUCheckAndCtxProfiles(t *testing.T) {
 	sb := newSandbox(t)
 

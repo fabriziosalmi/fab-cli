@@ -278,12 +278,13 @@ In a linked work tree, `fab ship`, `fab gate` and `fab guard` use the name of th
 - `pull_requests_not_asked` says which repositories no forge was asked about: those of other owners, and those on a server that is neither GitHub nor GitLab. It is not a failure, and the text says it too.
 - A default branch that follows no remote branch is compared with everything the remotes have. A branch that follows a local one counts as not pushed.
 - Whatever cannot be read is in `problems`, a repository that `git-infra` lists and is not there included, and the exit code is `1`: the lists may miss something.
+- With no repository to look at there is no report: it is an error, and the exit code is `1`.
 - Titles, branch names and commit subjects are printed without control and invisible formatting characters.
 - It is not exposed over MCP: it names every repository of the machine.
 
 ### Gate verdicts (`fab gate`)
 
-`pass`, `partial` (exit `0`, some checks did not run), `fail` and `not checked` (exit `1`, none ran). `coverage` counts the checks that ran. With `--strict` a check that cannot run is a failure.
+`pass`, `partial` (exit `0`, some checks did not run), `fail` and `not checked` (exit `1`, none ran). `coverage` counts the checks that ran. With `--strict` a check that cannot run is a failure: it does not count in `coverage`, and has `not_run: true`.
 
 - A gate that is stopped has no verdict and prints no report: it says so and exits `130`. One that is out of time (2 minutes) fails.
 - It refuses a directory that is not a repository and holds the whole home, before any check starts. A registry that cannot be read stops it too: it may hold a check that blocks.
@@ -349,4 +350,4 @@ It reads SARIF 2.1.0, the JSON of gitleaks and semgrep, JSON with `findings`, `i
 - A question never starts a command. When a recipe fits, `fab` prints the line to type.
 - Knowledge that fails its digest check is left out of the search and reported as a warning. Knowledge that was never synced is named, with the command that syncs it.
 
-`fab eu-check` verdicts: `PASS`, `FAIL`, `PARTIAL` (exit `0`, some checks could not run) and `NOT CHECKED` (exit `1`, none ran). `coverage` counts the checks that ran. With `--strict` a check that cannot run is a failure.
+`fab eu-check` verdicts: `PASS`, `FAIL`, `PARTIAL` (exit `0`, some checks could not run) and `NOT CHECKED` (exit `1`, none ran). `coverage` counts the checks that ran. With `--strict` a check that cannot run is a failure: it does not count in `coverage`, and has `not_run: true`.
