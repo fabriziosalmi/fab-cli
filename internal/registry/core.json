@@ -1,0 +1,329 @@
+{
+  "schema": "fab-registry-v1",
+  "tools": [
+    {
+      "name": "proxxx",
+      "aliases": ["pve"],
+      "binary": "proxxx",
+      "layer": "infra",
+      "visibility": "public",
+      "description": "Rust TUI and CLI cockpit for Proxmox VE and PBS",
+      "install": {
+        "method": "binary",
+        "forge": "github",
+        "repo": "fabriziosalmi/proxxx"
+      },
+      "network": "optional",
+      "capabilities": {
+        "tty": true,
+        "json": true,
+        "sarif": false,
+        "mcp": false
+      },
+      "doctor_args": ["--version"],
+      "env_prefix": "PROXXX_"
+    },
+    {
+      "name": "certmate",
+      "binary": "certmate",
+      "layer": "infra",
+      "visibility": "public",
+      "description": "TLS certificate lifecycle CLI client for CertMate",
+      "install": {
+        "method": "uv",
+        "package": "certmate-cli"
+      },
+      "network": "optional",
+      "capabilities": {
+        "tty": false,
+        "json": true,
+        "sarif": false,
+        "mcp": true
+      },
+      "doctor_args": ["--version"],
+      "env_prefix": "CERTMATE_"
+    },
+    {
+      "name": "l0-compressor",
+      "binary": "l0-compressor",
+      "layer": "ai",
+      "visibility": "public",
+      "description": "Deterministic command output compressor for low-token pipelines",
+      "install": {
+        "method": "binary",
+        "forge": "github",
+        "repo": "fabriziosalmi/l0-compressor"
+      },
+      "network": "offline",
+      "capabilities": {
+        "tty": false,
+        "json": false,
+        "sarif": false,
+        "mcp": false
+      },
+      "doctor_args": ["--version"],
+      "env_prefix": "L0_COMPRESSOR_"
+    },
+    {
+      "name": "agssh",
+      "binary": "agssh",
+      "layer": "gate",
+      "visibility": "public",
+      "description": "Static hardening, CSP, security headers, and air-gapped egress checker",
+      "install": {
+        "method": "binary",
+        "forge": "github",
+        "repo": "fabriziosalmi/agssh"
+      },
+      "network": "optional",
+      "capabilities": {
+        "tty": false,
+        "json": true,
+        "sarif": false,
+        "mcp": false
+      },
+      "doctor_args": ["--version"],
+      "env_prefix": "AGSSH_"
+    },
+    {
+      "name": "scanprivacy",
+      "binary": "scanprivacy",
+      "layer": "gate",
+      "visibility": "public",
+      "description": "EU privacy compliance scanner (GDPR, ePrivacy, AI Act)",
+      "install": {
+        "method": "uv",
+        "forge": "github",
+        "repo": "fabriziosalmi/scanprivacy"
+      },
+      "network": "optional",
+      "capabilities": {
+        "tty": false,
+        "json": true,
+        "sarif": false,
+        "mcp": false
+      },
+      "doctor_args": ["--version"],
+      "env_prefix": "SCANPRIVACY_"
+    },
+    {
+      "name": "flareover",
+      "aliases": ["flare"],
+      "binary": "flareover",
+      "layer": "infra",
+      "visibility": "public",
+      "description": "Deterministic migration engine from Cloudflare edge to EU self-hosted stack",
+      "install": {
+        "method": "binary",
+        "forge": "github",
+        "repo": "fabriziosalmi/flareover"
+      },
+      "network": "optional",
+      "capabilities": {
+        "tty": false,
+        "json": true,
+        "sarif": false,
+        "mcp": false
+      },
+      "doctor_args": ["--version"],
+      "env_prefix": "FLAREOVER_"
+    },
+    {
+      "name": "lmget",
+      "binary": "lmget",
+      "layer": "ai",
+      "visibility": "public",
+      "description": "Verified open model downloader from original sources (HF, Ollama, OCI, URLs)",
+      "install": {
+        "method": "binary",
+        "forge": "github",
+        "repo": "fabriziosalmi/lmget"
+      },
+      "network": "optional",
+      "capabilities": {
+        "tty": false,
+        "json": true,
+        "sarif": false,
+        "mcp": false
+      },
+      "doctor_args": ["--version"],
+      "env_prefix": "LMGET_"
+    },
+    {
+      "name": "cf-data-export",
+      "aliases": ["cf-export"],
+      "binary": "cf-data-export",
+      "layer": "infra",
+      "visibility": "public",
+      "description": "cf-box: export Cloudflare zones, DNS records, and settings (JSON/CSV/Excel/PDF)",
+      "install": {
+        "method": "uv",
+        "forge": "github",
+        "repo": "fabriziosalmi/cf-box"
+      },
+      "network": "required",
+      "capabilities": {
+        "tty": false,
+        "json": true,
+        "sarif": false,
+        "mcp": false
+      },
+      "doctor_args": [],
+      "env_prefix": "CLOUDFLARE_"
+    },
+    {
+      "name": "cf-ip-manager",
+      "aliases": ["cf-ip"],
+      "binary": "cf-ip-manager",
+      "layer": "infra",
+      "visibility": "public",
+      "description": "cf-box: manage multi-account Cloudflare IP access rule lists from YAML",
+      "install": {
+        "method": "uv",
+        "forge": "github",
+        "repo": "fabriziosalmi/cf-box"
+      },
+      "network": "required",
+      "capabilities": {
+        "tty": false,
+        "json": false,
+        "sarif": false,
+        "mcp": false
+      },
+      "doctor_args": [],
+      "env_prefix": "CLOUDFLARE_"
+    },
+    {
+      "name": "cf-analytics",
+      "aliases": ["cf-stats"],
+      "binary": "cf-analytics",
+      "layer": "infra",
+      "visibility": "public",
+      "description": "cf-box: fetch and export aggregated Cloudflare GraphQL analytics",
+      "install": {
+        "method": "uv",
+        "forge": "github",
+        "repo": "fabriziosalmi/cf-box"
+      },
+      "network": "required",
+      "capabilities": {
+        "tty": false,
+        "json": true,
+        "sarif": false,
+        "mcp": false
+      },
+      "doctor_args": [],
+      "env_prefix": "CLOUDFLARE_"
+    },
+    {
+      "name": "log0",
+      "binary": "log0",
+      "layer": "infra",
+      "visibility": "public",
+      "description": "Fast zero-config single-binary log search engine with MCP support",
+      "install": {
+        "method": "binary",
+        "forge": "github",
+        "repo": "fabriziosalmi/log0"
+      },
+      "network": "offline",
+      "capabilities": {
+        "tty": false,
+        "json": true,
+        "sarif": false,
+        "mcp": true
+      },
+      "doctor_args": ["--version"],
+      "env_prefix": "LOG0_"
+    },
+    {
+      "name": "security-audit-cli",
+      "binary": "sec-audit",
+      "layer": "gate",
+      "visibility": "public",
+      "description": "Gated multi-agent security auditor with *os.Root confinement and SARIF 2.1.0",
+      "install": {
+        "method": "binary",
+        "forge": "github",
+        "repo": "fabriziosalmi/security-audit-cli"
+      },
+      "network": "offline",
+      "capabilities": {
+        "tty": false,
+        "json": true,
+        "sarif": true,
+        "mcp": true
+      },
+      "doctor_args": ["version"],
+      "env_prefix": "SEC_AUDIT_"
+    },
+    {
+      "name": "l0-graph",
+      "binary": "l0-graph",
+      "layer": "gate",
+      "visibility": "public",
+      "description": "Zero-dependency Rust deterministic code and schema graph for CI gates and AI agents",
+      "install": {
+        "method": "path",
+        "forge": "github",
+        "repo": "fabriziosalmi/l0-graph"
+      },
+      "network": "offline",
+      "capabilities": {
+        "tty": false,
+        "json": true,
+        "sarif": false,
+        "mcp": true
+      },
+      "doctor_args": ["--version"],
+      "env_prefix": "L0_GRAPH_"
+    },
+    {
+      "name": "def0",
+      "binary": "def0",
+      "layer": "gate",
+      "visibility": "public",
+      "description": "Deterministic, fail-closed scanner for supply-chain and agent attacks",
+      "install": {
+        "method": "binary",
+        "forge": "github",
+        "repo": "fabriziosalmi/def0"
+      },
+      "network": "optional",
+      "capabilities": {
+        "tty": false,
+        "json": true,
+        "sarif": true,
+        "mcp": true
+      },
+      "doctor_args": [
+        "--version"
+      ]
+    },
+    {
+      "name": "l0-git",
+      "aliases": [
+        "lgit"
+      ],
+      "binary": "lgit",
+      "layer": "gate",
+      "visibility": "public",
+      "description": "Deterministic hygiene checks of a git repository: secrets, conflict markers, missing files",
+      "install": {
+        "method": "binary",
+        "forge": "github",
+        "repo": "fabriziosalmi/l0-git"
+      },
+      "network": "offline",
+      "capabilities": {
+        "tty": false,
+        "json": true,
+        "sarif": false,
+        "mcp": true
+      },
+      "doctor_args": [
+        "--version"
+      ]
+    }
+  ]
+}

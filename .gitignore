@@ -1,0 +1,16 @@
+# Binaries
+/bin/
+/fab
+*.exe
+*.test
+*.out
+
+# Coverage & caches
+coverage.out
+.DS_Store
+
+# Local environment & private overrides
+.env
+.env.*
+!.env.example
+registry.local.json

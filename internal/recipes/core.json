@@ -1,0 +1,1455 @@
+{
+  "schema": "fab-recipes-v1",
+  "pack": "core",
+  "version": "1.0.0",
+  "recipes": [
+    {
+      "id": "net.port.listen",
+      "domain": "net",
+      "title": "List all listening TCP/UDP sockets with owning PID",
+      "ask": ["quali porte sono aperte o in ascolto", "porte in ascolto su questo computer", "which ports are open or listening"],
+      "aliases": ["conns", "sockets", "listen"],
+      "tags": ["net", "ports", "listen", "sockets", "tcp", "udp"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {},
+      "variants": [
+        { "os": ["darwin"], "requires": ["lsof"], "stages": [["lsof", "-nP", "-iTCP", "-sTCP:LISTEN"]] },
+        { "os": ["linux"], "requires": ["ss"], "stages": [["ss", "-tulpn"]] }
+      ],
+      "next": [
+        { "id": "net.port.owner", "when": "inspect a specific port" },
+        { "id": "sys.proc.topmem", "when": "check process resource usage" }
+      ]
+    },
+    {
+      "id": "net.port.owner",
+      "domain": "net",
+      "title": "Show process owning a specific TCP port",
+      "ask": ["chi usa la porta", "quale processo occupa la porta", "porta occupata address already in use", "which process is using port"],
+      "tags": ["net", "port", "pid", "owner", "listen", "socket"],
+      "exit_1": "nothing on this machine listens on that port, or it belongs to another user",
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "port": { "type": "port", "required": true, "description": "TCP port number (1-65535)" }
+      },
+      "variants": [
+        { "os": ["darwin"], "requires": ["lsof"], "stages": [["lsof", "-nP", "-iTCP:{port}", "-sTCP:LISTEN"]] },
+        { "os": ["linux"], "requires": ["ss"], "stages": [["ss", "-tulpn", "sport", "=", ":{port}"]] }
+      ],
+      "next": [
+        { "id": "sys.proc.files", "when": "inspect open files for the owning PID" },
+        { "id": "net.tls.expiry", "when": "check TLS cert served on this port", "pass": { "port": "{port}" } }
+      ]
+    },
+    {
+      "id": "net.tls.expiry",
+      "domain": "net",
+      "title": "Inspect remote TLS certificate subject, SANs, and expiry",
+      "ask": ["quando scade il certificato", "controlla scadenza certificato ssl del sito", "when does the certificate expire"],
+      "aliases": ["tls"],
+      "tags": ["net", "tls", "ssl", "cert", "https", "x509", "expiry"],
+      "risk": "ro",
+      "network": "required",
+      "params": {
+        "host": { "type": "host", "required": true, "description": "Target FQDN or IP" },
+        "port": { "type": "port", "required": false, "default": "443", "description": "TCP port" }
+      },
+      "variants": [
+        {
+          "os": ["darwin", "linux"],
+          "requires": ["openssl", "awk"],
+          "stages": [
+            ["openssl", "s_client", "-servername", "{host}", "-connect", "{host}:{port}"],
+            ["openssl", "x509", "-noout", "-subject", "-issuer", "-dates", "-text"],
+            ["awk", "/^(subject|issuer|notBefore|notAfter) *=/ {n++; print $0} /Subject Alternative Name/ {getline; sub(/^ +/, \"\"); print \"names: \" $0} END {exit !n}"]
+          ],
+          "stdin": ""
+        }
+      ],
+      "next": [
+        { "id": "net.dns.trace", "when": "SNI mismatch or connection refused", "pass": { "host": "{host}" } },
+        { "id": "sec.eu.edge", "when": "audit full GDPR/headers/TLS posture", "pass": { "host": "{host}" } }
+      ]
+    },
+    {
+      "id": "net.dns.trace",
+      "domain": "net",
+      "title": "Full iterative DNS resolution trace from root servers",
+      "ask": ["segui la risoluzione dns dai root server", "perche il dominio non risolve", "trace dns resolution delegation"],
+      "tags": ["net", "dns", "trace", "dig", "resolution", "nameserver"],
+      "risk": "ro",
+      "network": "required",
+      "params": {
+        "host": { "type": "host", "required": true, "description": "Domain name to trace" }
+      },
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["dig"], "stages": [["dig", "+trace", "+nodnssec", "{host}"]] }
+      ],
+      "next": [
+        { "id": "net.dns.records", "when": "inspect specific record type", "pass": { "host": "{host}" } },
+        { "id": "net.tls.expiry", "when": "verify TLS cert on resolved host", "pass": { "host": "{host}" } }
+      ]
+    },
+    {
+      "id": "net.dns.records",
+      "domain": "net",
+      "title": "Query DNS records (A, AAAA, MX, TXT, NS, CAA) cleanly",
+      "ask": ["record dns di un dominio", "che mx ha il dominio", "dove punta il dominio", "look up dns records of a domain"],
+      "aliases": ["dns"],
+      "tags": ["net", "dns", "dig", "records", "mx", "txt", "caa"],
+      "risk": "ro",
+      "network": "required",
+      "params": {
+        "host": { "type": "host", "required": true, "description": "Domain name" },
+        "type": { "type": "enum", "required": false, "default": "A", "values": ["A", "AAAA", "CNAME", "MX", "TXT", "NS", "CAA", "SOA"], "description": "DNS record type" }
+      },
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["dig"], "stages": [["dig", "+noall", "+answer", "{host}", "{type}"]] }
+      ],
+      "next": [
+        { "id": "net.dns.trace", "when": "trace delegation chain", "pass": { "host": "{host}" } },
+        { "id": "sec.eu.edge", "when": "run EU edge compliance audit", "pass": { "host": "{host}" } }
+      ]
+    },
+    {
+      "id": "net.ip.owner",
+      "domain": "net",
+      "title": "Show the network (ASN) and the operator of an IP address (whois, Team Cymru)",
+      "ask": ["a che asn appartiene un ip", "a chi appartiene un indirizzo ip", "che operatore ha questo ip", "which asn does an ip belong to", "who owns an ip address", "operatore di rete dietro un ip", "che isp o hosting ha un ip", "which network announces an ip"],
+      "tags": ["asn", "bgp", "whois", "operatore", "provider", "cymru"],
+      "risk": "ro",
+      "network": "required",
+      "params": {
+        "ip": {"type": "host", "required": true, "description": "IP address, v4 or v6"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["whois"], "stages": [["whois", "-h", "whois.cymru.com", "--", "-v {ip}"]]}
+      ],
+      "next": [
+        {"id": "net.host.ping", "when": "see if it answers", "pass": {"host": "{ip}"}}
+      ]
+    },
+    {
+      "id": "net.domain.owner",
+      "domain": "net",
+      "title": "Show who registered a domain and when it expires (whois)",
+      "ask": ["a chi appartiene un dominio", "quando scade la registrazione di un dominio", "chi ha registrato un dominio", "who owns a domain", "when does a domain registration expire", "a chi è intestato un dominio e data di scadenza", "registrant and expiry date of a domain"],
+      "tags": ["whois", "registrar", "registrant", "intestatario", "registrazione"],
+      "risk": "ro",
+      "network": "required",
+      "params": {
+        "host": {"type": "host", "required": true, "description": "Domain name, without www"}
+      },
+      "variants": [
+        {"os": ["darwin"], "requires": ["whois"], "stages": [["whois", "{host}"], ["awk", "/^# / && !s {s = NR} {a[NR] = $0} END {for (i = s + (s == 0); i <= NR; i++) print a[i]}"]]},
+        {"os": ["linux"], "requires": ["whois"], "stages": [["whois", "{host}"]]}
+      ],
+      "next": [
+        {"id": "net.dns.records", "when": "see where it points", "pass": {"host": "{host}"}},
+        {"id": "net.tls.expiry", "when": "it is the certificate that expires", "pass": {"host": "{host}"}}
+      ]
+    },
+    {
+      "id": "net.mail.auth",
+      "domain": "net",
+      "title": "Check the SPF and DMARC records of a domain (dig)",
+      "ask": ["controlla spf e dmarc di un dominio", "il dominio ha spf e dmarc", "record anti spoofing della posta", "check the spf and dmarc of a domain", "is the mail of a domain protected from spoofing"],
+      "tags": ["spf", "dmarc", "mail", "email", "spoofing", "dig"],
+      "risk": "ro",
+      "network": "required",
+      "params": {
+        "host": {"type": "host", "required": true, "description": "Domain of the mail addresses"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["dig", "awk"], "stages": [["dig", "+noall", "+answer", "+comments", "{host}", "TXT", "_dmarc.{host}", "TXT"], ["awk", "/v=spf1/ {s = 1} /v=DMARC1/ {d = 1} /v=spf1|v=DMARC1/ {print $0} /status:/ && !/NOERROR|NXDOMAIN/ || /^;; .*(error|no servers|timed out|failed)/ {e = 1; print $0} END {if (!e && !s) print \"no SPF record\"; if (!e && !d) print \"no DMARC record\"; exit e}"]]}
+      ],
+      "next": [
+        {"id": "net.dns.records", "when": "see its mail servers", "pass": {"host": "{host}", "type": "MX"}}
+      ]
+    },
+    {
+      "id": "net.cert.issued",
+      "domain": "net",
+      "title": "List the certificates issued for a domain and its subdomains, still in force (Cert Spotter)",
+      "ask": ["certificati emessi per un dominio", "che sottodomini hanno un certificato", "chi ha emesso certificati per un dominio", "certificates issued for a domain", "certificate transparency log of a domain", "cert rilasciati per un dominio", "elenco dei certificati di un dominio"],
+      "tags": ["certificate", "transparency", "ct", "sottodomini", "subdomains", "certspotter", "emessi"],
+      "risk": "ro",
+      "network": "required",
+      "params": {
+        "host": {"type": "host", "required": true, "description": "Domain name; api.certspotter.com sees it and answers with its first page"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["curl", "jq"], "stages": [["curl", "-sS", "--fail-with-body", "--max-time", "30", "https://api.certspotter.com/v1/issuances?domain={host}&include_subdomains=true&expand=dns_names&expand=issuer"], ["jq", "-r", "if type == \"array\" then (if length == 0 then \"no certificate in force\" else .[] | [.not_before[:10], .not_after[:10], .issuer.friendly_name, (.dns_names | join(\" \"))] | @tsv end) else . end"]]}
+      ],
+      "next": [
+        {"id": "net.tls.expiry", "when": "look at the one a site serves", "pass": {"host": "{host}"}}
+      ]
+    },
+    {
+      "id": "net.http.timings",
+      "domain": "net",
+      "title": "Breakdown DNS, TCP, TLS, TTFB, and total HTTP latency",
+      "ask": ["quanto ci mette il sito a rispondere latenza", "il sito è lento misura i tempi", "how slow is this website latency"],
+      "tags": ["net", "http", "https", "curl", "latency", "ttfb", "perf"],
+      "risk": "ro",
+      "network": "required",
+      "params": {
+        "host": { "type": "host", "required": true, "description": "Target host" }
+      },
+      "variants": [
+        {
+          "os": ["darwin", "linux"],
+          "requires": ["curl"],
+          "stages": [["curl", "-sS", "-o", "/dev/null", "-w", "dns=%{time_namelookup}s tcp=%{time_connect}s tls=%{time_appconnect}s ttfb=%{time_starttransfer}s total=%{time_total}s status=%{http_code}\\n", "https://{host}/"]]
+        }
+      ],
+      "next": [
+        { "id": "net.tls.expiry", "when": "TLS handshake slow or failing", "pass": { "host": "{host}" } },
+        { "id": "net.dns.trace", "when": "DNS lookup slow", "pass": { "host": "{host}" } }
+      ]
+    },
+    {
+      "id": "net.route.table",
+      "domain": "net",
+      "title": "Inspect local routing table and default gateway",
+      "ask": ["qual è il mio gateway", "tabella di routing rotte", "what is my default gateway"],
+      "aliases": ["routes", "route"],
+      "tags": ["net", "route", "gateway", "routing", "ip"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {},
+      "variants": [
+        { "os": ["darwin"], "requires": ["netstat"], "stages": [["netstat", "-rn"]] },
+        { "os": ["linux"], "requires": ["ip"], "stages": [["ip", "-br", "route", "show"]] }
+      ],
+      "next": [
+        { "id": "net.iface.addrs", "when": "see the addresses of the interfaces" }
+      ]
+    },
+    {
+      "id": "net.iface.addrs",
+      "domain": "net",
+      "title": "Show the IP addresses of this machine",
+      "ask": ["qual è il mio indirizzo ip locale", "interfacce di rete", "what is my local ip address"],
+      "aliases": ["ip", "ifaces"],
+      "tags": ["net", "interface", "ip", "address", "nic", "ifconfig"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {},
+      "variants": [
+        { "os": ["darwin"], "requires": ["ifconfig", "awk"], "stages": [["ifconfig", "-u"], ["awk", "/^[^ \\t]/ { name = $1; sub(/:$/, \"\", name) } $1 ~ /^inet6?$/ && name !~ /^lo/ && $2 !~ /^fe80:/ { printf \"%-12s %s\\n\", name, $2 }"]] },
+        { "os": ["linux"], "requires": ["ip"], "stages": [["ip", "-br", "addr", "show", "up", "scope", "global"]] }
+      ],
+      "next": [
+        { "id": "net.route.table", "when": "inspect routing table" }
+      ]
+    },
+    {
+      "id": "sys.disk.usage",
+      "domain": "sys",
+      "title": "Filesystem disk usage (human-readable)",
+      "ask": ["quanto spazio libero ho sul disco", "disco pieno", "how much free disk space", "disk full"],
+      "aliases": ["disk", "df"],
+      "tags": ["sys", "disk", "storage", "df", "space"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {},
+      "variants": [
+        { "os": ["darwin"], "requires": ["df"], "stages": [["df", "-h"]] },
+        { "os": ["linux"], "requires": ["df"], "stages": [["df", "-hT", "-x", "tmpfs", "-x", "devtmpfs"]] }
+      ],
+      "next": [
+        { "id": "sys.disk.top", "when": "find largest directories consuming space" }
+      ]
+    },
+    {
+      "id": "sys.disk.top",
+      "domain": "sys",
+      "title": "Largest directories under a target path",
+      "ask": ["cosa occupa spazio sul disco", "cartelle più grandi pesanti", "what is taking up disk space largest folders"],
+      "tags": ["sys", "disk", "du", "space", "top", "large"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "path": { "type": "path", "required": false, "default": ".", "description": "Directory path to inspect" }
+      },
+      "variants": [
+        {
+          "os": ["darwin", "linux"],
+          "requires": ["du", "sort", "head"],
+          "stages": [
+            ["du", "-h", "-d", "2", "{path}"],
+            ["sort", "-hr"],
+            ["head", "-n", "20"]
+          ]
+        }
+      ],
+      "next": [
+        { "id": "sys.disk.usage", "when": "check overall filesystem capacity" }
+      ]
+    },
+    {
+      "id": "sys.mem.pressure",
+      "domain": "sys",
+      "title": "Live memory and swap pressure snapshot",
+      "ask": ["quanta memoria ram libera ho", "memoria piena swap", "how much free memory ram"],
+      "aliases": ["mem", "memory"],
+      "tags": ["sys", "memory", "ram", "swap", "oom", "pressure"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {},
+      "variants": [
+        { "os": ["darwin"], "requires": ["vm_stat"], "stages": [["vm_stat"]] },
+        { "os": ["linux"], "requires": ["free"], "stages": [["free", "-h"]] }
+      ],
+      "next": [
+        { "id": "sys.proc.topmem", "when": "identify top memory-consuming processes" }
+      ]
+    },
+    {
+      "id": "sys.proc.topmem",
+      "domain": "sys",
+      "title": "Top 15 processes by resident memory (RSS)",
+      "ask": ["chi usa più memoria ram", "quale processo consuma memoria", "which process uses the most memory"],
+      "aliases": ["procs", "topmem"],
+      "tags": ["sys", "process", "memory", "rss", "oom", "ps"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {},
+      "variants": [
+        { "os": ["darwin"], "requires": ["ps", "head"], "stages": [["ps", "-axo", "pid,ppid,%mem,rss,comm", "-m"], ["head", "-n", "16"]] },
+        { "os": ["linux"], "requires": ["ps", "head"], "stages": [["ps", "-eo", "pid,ppid,%mem,rss,comm", "--sort=-rss"], ["head", "-n", "16"]] }
+      ],
+      "next": [
+        { "id": "sys.proc.files", "when": "inspect open files/sockets for a PID" },
+        { "id": "sys.mem.pressure", "when": "check system memory pressure" }
+      ]
+    },
+    {
+      "id": "sys.proc.topcpu",
+      "domain": "sys",
+      "title": "Top 15 processes by CPU usage",
+      "ask": ["chi usa più cpu", "quale processo consuma cpu processore al 100", "which process uses the most cpu"],
+      "aliases": ["topcpu"],
+      "tags": ["sys", "process", "cpu", "load", "ps"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {},
+      "variants": [
+        { "os": ["darwin"], "requires": ["ps", "head"], "stages": [["ps", "-axo", "pid,ppid,%cpu,comm", "-r"], ["head", "-n", "16"]] },
+        { "os": ["linux"], "requires": ["ps", "head"], "stages": [["ps", "-eo", "pid,ppid,%cpu,comm", "--sort=-%cpu"], ["head", "-n", "16"]] }
+      ],
+      "next": [
+        { "id": "sys.proc.files", "when": "inspect open files/sockets for a PID" }
+      ]
+    },
+    {
+      "id": "sys.proc.files",
+      "domain": "sys",
+      "title": "Open files and network sockets for a specific PID",
+      "ask": ["quali file ha aperto un processo", "file e socket aperti dal pid", "open files of a process"],
+      "tags": ["sys", "process", "pid", "fd", "lsof", "sockets"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "pid": { "type": "pid", "required": true, "description": "Process ID" }
+      },
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["lsof"], "stages": [["lsof", "-nP", "-p", "{pid}"]] }
+      ],
+      "next": [
+        { "id": "net.port.listen", "when": "compare against all listening ports" }
+      ]
+    },
+    {
+      "id": "sys.svc.failed",
+      "domain": "sys",
+      "title": "List failed systemd units (Linux) or launchd jobs (macOS)",
+      "ask": ["quali servizi sono falliti o fermi", "servizi in errore", "which services failed"],
+      "tags": ["sys", "service", "systemd", "launchd", "failed", "daemon"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {},
+      "variants": [
+        { "os": ["linux"], "requires": ["systemctl"], "stages": [["systemctl", "--failed", "--no-pager"]] },
+        { "os": ["darwin"], "requires": ["launchctl", "awk"], "stages": [["launchctl", "list"], ["awk", "NR == 1 || $2 != 0"]] }
+      ],
+      "next": [
+        { "id": "sys.svc.logs", "when": "inspect recent service logs" }
+      ]
+    },
+    {
+      "id": "sys.svc.logs",
+      "domain": "sys",
+      "title": "Last N error/warning log lines for a service",
+      "ask": ["log di un servizio", "perché il servizio non parte leggi i suoi log", "show service logs"],
+      "tags": ["sys", "service", "logs", "journalctl", "debug"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "service": { "type": "service", "required": true, "description": "Service or process name" },
+        "lines": { "type": "int", "units": ["lines", "line", "righe", "linee"], "required": false, "default": "50", "min": 1, "max": 5000, "description": "Number of lines" }
+      },
+      "variants": [
+        { "os": ["linux"], "requires": ["journalctl"], "stages": [["journalctl", "-u", "{service}", "-p", "warning", "-n", "{lines}", "--no-pager"]] },
+        { "os": ["darwin"], "requires": ["log"], "stages": [["log", "show", "--last", "15m", "--predicate", "process == \"{service}\"", "--style", "compact"]] }
+      ],
+      "next": [
+        { "id": "sys.svc.failed", "when": "check failed units" }
+      ]
+    },
+    {
+      "id": "app.docker.ps",
+      "domain": "app",
+      "title": "Compact Docker container status, image, and port mappings",
+      "ask": ["quali container sono in esecuzione", "container docker attivi accesi", "list running containers"],
+      "aliases": ["docker"],
+      "tags": ["app", "docker", "containers", "ps", "ports"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {},
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["docker"], "stages": [["docker", "ps", "-a", "--format", "table {{.Names}}\\t{{.Status}}\\t{{.Image}}\\t{{.Ports}}"]] }
+      ],
+      "next": [
+        { "id": "app.docker.logs", "when": "tail container logs" },
+        { "id": "app.docker.stats", "when": "check container CPU/RAM usage" }
+      ]
+    },
+    {
+      "id": "app.docker.logs",
+      "domain": "app",
+      "title": "Tail last N log lines of a Docker container",
+      "ask": ["log di un container docker", "vedere i log del container", "show container logs"],
+      "tags": ["app", "docker", "logs", "container", "debug"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "service": { "type": "service", "required": true, "description": "Container name or ID" },
+        "lines": { "type": "int", "units": ["lines", "line", "righe", "linee"], "required": false, "default": "100", "min": 1, "max": 10000, "description": "Tail line count" }
+      },
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["docker"], "stages": [["docker", "logs", "--tail", "{lines}", "--timestamps", "{service}"]] }
+      ],
+      "next": [
+        { "id": "app.docker.ps", "when": "list all containers" }
+      ]
+    },
+    {
+      "id": "app.docker.stats",
+      "domain": "app",
+      "title": "One-shot CPU, memory, and I/O snapshot of running containers",
+      "ask": ["quanta cpu e memoria usano i container docker", "consumo risorse container", "container resource usage"],
+      "tags": ["app", "docker", "stats", "memory", "cpu"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {},
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["docker"], "stages": [["docker", "stats", "--no-stream"]] }
+      ],
+      "next": [
+        { "id": "sys.mem.pressure", "when": "check host memory pressure" }
+      ]
+    },
+    {
+      "id": "app.logs.inspect",
+      "domain": "app",
+      "title": "Last 50 error and warning lines of a log file",
+      "ask": ["analizza un file di log", "cerca errori in un file di log", "analyze a log file"],
+      "tags": ["app", "logs", "grep", "triage", "errors"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "path": { "type": "path", "required": true, "description": "Log file path" }
+      },
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["grep", "tail"], "stages": [["grep", "-n", "-i", "-E", "error|warn|fatal|panic|exception", "--", "{path}"], ["tail", "-n", "50"]] }
+      ],
+      "next": [
+        { "id": "sys.svc.logs", "when": "inspect service journal" }
+      ]
+    },
+    {
+      "id": "app.git.large",
+      "domain": "app",
+      "title": "Inspect git repository object counts and pack disk size",
+      "ask": ["quanto pesa il repository git", "repo git troppo grande", "size of the git repository"],
+      "tags": ["app", "git", "size", "objects", "hygiene"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {},
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["git"], "stages": [["git", "count-objects", "-vH"]] }
+      ],
+      "next": [
+        { "id": "sec.repo.gate", "when": "run full deterministic repo gate" }
+      ]
+    },
+    {
+      "id": "app.rsync.dryrun",
+      "domain": "app",
+      "title": "Safe dry-run rsync diff preview between two local paths",
+      "ask": ["cosa copierebbe rsync senza copiare", "differenze tra due cartelle prima di sincronizzare", "preview rsync changes"],
+      "tags": ["app", "rsync", "sync", "backup", "dry-run"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "src": { "type": "path", "remote": true, "required": true, "description": "Source path" },
+        "dst": { "type": "path", "remote": true, "required": true, "description": "Destination path" }
+      },
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["rsync"], "stages": [["rsync", "-avhn", "--stats", "{src}", "{dst}"]] }
+      ],
+      "next": [
+        { "id": "sys.disk.usage", "when": "verify destination disk space" }
+      ]
+    },
+    {
+      "id": "sec.repo.gate",
+      "domain": "sec",
+      "title": "Run deterministic fab gate on a target repository",
+      "ask": ["il repository è pronto", "controlla qualità e sicurezza del codice del repo", "run quality checks on this repo"],
+      "tags": ["sec", "gate", "ci", "def0", "l0-git", "slopless"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "path": { "type": "path", "required": false, "default": ".", "description": "Repository directory" }
+      },
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["fab"], "stages": [["fab", "gate", "--dir", "{path}"]] }
+      ],
+      "next": [
+        { "id": "sec.def0.scan", "when": "run standalone def0 supply-chain scan", "pass": { "path": "{path}" } }
+      ]
+    },
+    {
+      "id": "sec.def0.scan",
+      "domain": "sec",
+      "title": "Deterministic supply-chain and Trojan Source scan via def0",
+      "ask": ["c'è codice malevolo nel repository", "scansione supply chain prima di aprire un repo", "scan repository for malicious code"],
+      "tags": ["sec", "def0", "supply-chain", "trojan", "hooks"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "path": { "type": "path", "required": false, "default": ".", "description": "Directory to scan" }
+      },
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["def0"], "stages": [["def0", "scan", "{path}"]] }
+      ],
+      "next": [
+        { "id": "sec.repo.gate", "when": "run full fab gate", "pass": { "path": "{path}" } }
+      ]
+    },
+    {
+      "id": "sec.eu.edge",
+      "domain": "sec",
+      "title": "EU privacy, headers, and TLS compliance check via fab eu-check",
+      "ask": ["il sito rispetta le regole europee", "conformità europea di un sito", "is this website eu compliant"],
+      "tags": ["sec", "eu", "gdpr", "nis2", "headers", "tls", "compliance"],
+      "risk": "ro",
+      "network": "required",
+      "params": {
+        "host": { "type": "host", "required": true, "description": "Target domain" }
+      },
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["fab"], "stages": [["fab", "--online", "eu-check", "{host}"]] }
+      ],
+      "next": [
+        { "id": "net.tls.expiry", "when": "inspect raw TLS certificate chain", "pass": { "host": "{host}" } },
+        { "id": "net.dns.records", "when": "inspect DNS/CAA records", "pass": { "host": "{host}" } }
+      ]
+    },
+    {
+      "id": "pve.cockpit",
+      "domain": "pve",
+      "title": "Launch interactive Proxmox VE & PBS TUI cockpit via proxxx",
+      "ask": ["apri il pannello proxmox nel terminale", "gestisci proxmox da terminale", "open proxmox cockpit"],
+      "tags": ["pve", "proxmox", "pbs", "proxxx", "tui", "cluster"],
+      "risk": "ro",
+      "network": "optional",
+      "params": {},
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["proxxx"], "stages": [["proxxx"]] }
+      ],
+      "next": [
+        { "id": "pve.nodes.status", "when": "non-interactive cluster summary" }
+      ]
+    },
+    {
+      "id": "pve.nodes.status",
+      "domain": "pve",
+      "title": "Non-interactive Proxmox cluster node status via proxxx",
+      "ask": ["stato dei nodi proxmox", "il cluster proxmox è su", "proxmox cluster node status"],
+      "tags": ["pve", "proxmox", "nodes", "status", "proxxx"],
+      "risk": "ro",
+      "network": "optional",
+      "params": {},
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["proxxx"], "stages": [["proxxx", "ls", "nodes"]] }
+      ],
+      "next": [
+        { "id": "pve.cockpit", "when": "open interactive TUI cockpit" },
+        { "id": "net.port.listen", "when": "inspect local listening sockets" }
+      ]
+    },
+    {
+      "id": "pve.cert.status",
+      "domain": "pve",
+      "title": "Inspect managed TLS certificate inventory via certmate",
+      "ask": ["quali certificati gestisco", "stato dei certificati certmate", "managed certificates status"],
+      "tags": ["pve", "certmate", "tls", "acme", "certificates"],
+      "risk": "ro",
+      "network": "optional",
+      "params": {},
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["certmate"], "stages": [["certmate", "cert", "ls"]] }
+      ],
+      "next": [
+        { "id": "net.tls.expiry", "when": "verify live endpoint certificate" }
+      ]
+    },
+    {
+      "id": "pve.cf.drift",
+      "domain": "pve",
+      "title": "What of a Cloudflare zone snapshot migrates by itself (AUTO/ASK/MANUAL) via flareover",
+      "ask": ["posso migrare da cloudflare", "pronto a lasciare cloudflare", "cloudflare migration readiness"],
+      "tags": ["pve", "cloudflare", "flareover", "flare", "eu", "sovereign", "dns"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "path": { "type": "path", "required": true, "description": "Zone snapshot written by flareover extract" }
+      },
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["flareover"], "stages": [["flareover", "assess", "{path}"]] }
+      ],
+      "next": [
+        { "id": "net.dns.records", "when": "verify live DNS records" }
+      ]
+    },
+    {
+      "id": "sec.agssh.check",
+      "domain": "sec",
+      "title": "Security headers, CSP and third-party egress of a live site via agssh",
+      "ask": ["controlla gli header di sicurezza e la csp di un sito", "hardening del sito", "check security headers and csp"],
+      "tags": ["sec", "agssh", "hard", "csp", "headers", "egress", "hardening"],
+      "risk": "ro",
+      "network": "required",
+      "params": {
+        "host": { "type": "host", "required": true, "description": "Target domain" }
+      },
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["agssh"], "stages": [["agssh", "scan", "https://{host}"]] }
+      ],
+      "next": [
+        { "id": "sec.privacy.scan", "when": "check GDPR/ePrivacy/AI Act compliance", "pass": { "host": "{host}" } },
+        { "id": "sec.eu.edge", "when": "run full EU edge check", "pass": { "host": "{host}" } }
+      ]
+    },
+    {
+      "id": "sec.privacy.scan",
+      "domain": "sec",
+      "title": "EU privacy compliance audit (GDPR / ePrivacy / AI Act) via scanprivacy",
+      "ask": ["il sito rispetta il gdpr", "controlla cookie e tracker di un sito", "gdpr cookie and tracker check of a website"],
+      "tags": ["sec", "scanprivacy", "privacy", "gdpr", "eprivacy", "ai-act", "eu"],
+      "risk": "ro",
+      "network": "required",
+      "params": {
+        "host": { "type": "host", "required": true, "description": "Target domain" }
+      },
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["scanprivacy"], "stages": [["scanprivacy", "scan", "https://{host}"]] }
+      ],
+      "next": [
+        { "id": "sec.eu.edge", "when": "run combined EU edge audit", "pass": { "host": "{host}" } },
+        { "id": "sec.agssh.check", "when": "check headers and CSP", "pass": { "host": "{host}" } }
+      ]
+    },
+    {
+      "id": "app.lmget.list",
+      "domain": "app",
+      "title": "Inspect local verified open models managed by lmget",
+      "ask": ["quali modelli ai ho scaricato in locale", "modelli llm installati", "list local ai models"],
+      "tags": ["app", "ai", "lmget", "models", "llm", "mlx", "gguf"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {},
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["lmget"], "stages": [["lmget", "ls"]] }
+      ],
+      "next": [
+        { "id": "sys.disk.usage", "when": "check available disk space for models" }
+      ]
+    },
+    {
+      "id": "sec.graph.check",
+      "domain": "sec",
+      "title": "Check code architecture cycles and hotspots via l0-graph",
+      "ask": ["cicli di dipendenze nel codice", "architettura del codice", "dependency cycles in the code"],
+      "tags": ["sec", "l0-graph", "graph", "cycles", "architecture", "hotspots", "ci"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "path": { "type": "path", "required": false, "default": ".", "description": "Repository directory" }
+      },
+      "variants": [
+        { "os": ["darwin", "linux"], "requires": ["l0-graph"], "stages": [["l0-graph", "check", "{path}"]] }
+      ],
+      "next": [
+        { "id": "sec.repo.gate", "when": "run full fab gate", "pass": { "path": "{path}" } }
+      ]
+    },
+    {
+      "id": "media.video.compress",
+      "domain": "media",
+      "title": "Make a video file smaller (ffmpeg, H.264)",
+      "ask": ["comprimi un video", "riduci il peso di un filmato", "video troppo pesante da rimpicciolire", "make a video file smaller", "compress a video"],
+      "tags": ["ffmpeg", "video", "mp4", "mov", "compress", "reduce", "size"],
+      "risk": "mut",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["mp4", "mov", "mkv", "avi", "webm", "m4v"], "description": "Video to compress"},
+        "quality": {"type": "int", "units": ["crf", "quality", "qualità"], "required": false, "default": "28", "min": 18, "max": 40, "description": "18 is close to the original, 40 is very small"},
+        "out": {"type": "path", "required": false, "default": "compressed.mp4", "description": "File to write; fab stops if it is already there"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["ffmpeg"], "stages": [["ffmpeg", "-hide_banner", "-nostdin", "-n", "-i", "{in}", "-c:v", "libx264", "-crf", "{quality}", "-c:a", "aac", "-b:a", "128k", "{out}"]], "creates": "{out}"}
+      ],
+      "next": [
+        {"id": "media.video.info", "when": "compare the two files"}
+      ]
+    },
+    {
+      "id": "media.video.info",
+      "domain": "media",
+      "title": "Show codec, resolution and duration of a video (ffprobe)",
+      "ask": ["che risoluzione e codec ha un video", "quanto dura un video", "informazioni su un video", "show the codec and duration of a video", "video resolution"],
+      "tags": ["ffprobe", "ffmpeg", "video", "mp4", "mov", "codec", "resolution", "duration"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["mp4", "mov", "mkv", "avi", "webm", "m4v", "mp3", "wav", "m4a"], "description": "Video or audio file"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["ffprobe"], "stages": [["ffprobe", "-v", "error", "-show_entries", "format=duration,size,bit_rate:stream=codec_type,codec_name,width,height,r_frame_rate", "-of", "default=noprint_wrappers=1", "{in}"]]}
+      ],
+      "next": [
+        {"id": "media.video.compress", "when": "it is too big"}
+      ]
+    },
+    {
+      "id": "media.audio.extract",
+      "domain": "media",
+      "title": "Extract the audio track of a video to MP3 (ffmpeg)",
+      "ask": ["estrai l'audio da un video", "prendi solo l'audio di un filmato", "da video a mp3", "extract the audio from a video", "video to mp3"],
+      "tags": ["ffmpeg", "audio", "video", "mp3", "sound", "extract"],
+      "risk": "mut",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["mp4", "mov", "mkv", "avi", "webm", "m4v"], "description": "Video to read"},
+        "out": {"type": "path", "required": false, "default": "audio.mp3", "description": "File to write; fab stops if it is already there"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["ffmpeg"], "stages": [["ffmpeg", "-hide_banner", "-nostdin", "-n", "-i", "{in}", "-vn", "-q:a", "2", "{out}"]], "creates": "{out}"}
+      ],
+      "next": [
+        {"id": "media.video.info", "when": "no audio track found"}
+      ]
+    },
+    {
+      "id": "media.image.resize",
+      "domain": "media",
+      "title": "Shrink an image to fit a size in pixels (magick)",
+      "ask": ["ridimensiona una immagine", "rimpicciolisci una foto", "riduci le dimensioni di una immagine", "resize an image", "make a photo smaller"],
+      "tags": ["magick", "imagemagick", "image", "photo", "picture", "resize", "shrink", "foto"],
+      "risk": "mut",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["jpg", "jpeg", "png", "webp", "heic", "gif", "tif", "tiff", "avif"], "description": "Image to resize"},
+        "pixels": {"type": "int", "units": ["px", "pixel", "pixels", ""], "required": false, "default": "1280", "min": 1, "max": 20000, "description": "Longest side; a smaller image stays as it is"},
+        "out": {"type": "path", "required": false, "default": "resized.jpg", "description": "File to write; fab stops if it is already there"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["magick"], "stages": [["magick", "{in}", "-resize", "{pixels}x{pixels}>", "{out}"]], "creates": "{out}"}
+      ],
+      "next": [
+        {"id": "media.image.convert", "when": "change its format too"}
+      ]
+    },
+    {
+      "id": "media.image.convert",
+      "domain": "media",
+      "title": "Convert an image to another format (magick)",
+      "ask": ["converti una immagine in webp", "trasforma un png in jpg", "cambia formato a una foto", "convert an image to another format", "convert a photo to jpg"],
+      "tags": ["magick", "imagemagick", "image", "photo", "picture", "convert", "png", "jpg", "jpeg", "webp", "heic", "avif", "svg", "foto"],
+      "risk": "mut",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["jpg", "jpeg", "png", "webp", "heic", "gif", "tif", "tiff", "avif", "svg", "bmp"], "description": "Image to convert"},
+        "format": {"type": "enum", "required": false, "default": "jpg", "values": ["jpg", "png", "webp", "avif"], "description": "Format to write"},
+        "out": {"type": "path", "required": false, "default": "converted", "description": "Name of the file to write, without its type"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["magick"], "stages": [["magick", "{in}", "{out}.{format}"]], "creates": "{out}.{format}"}
+      ],
+      "next": [
+        {"id": "media.image.resize", "when": "make it smaller too"}
+      ]
+    },
+    {
+      "id": "media.meta.show",
+      "domain": "media",
+      "title": "Show the metadata of a photo or a file (exiftool)",
+      "ask": ["che metadati ha una foto", "vedi i dati exif di una immagine", "posizione gps di una foto", "show the metadata of a photo", "view exif data", "dove è stata scattata una foto", "con che fotocamera è stata fatta una foto", "dati nascosti in una foto", "camera and location embedded in a picture", "hidden metadata in a photo"],
+      "tags": ["exiftool", "metadata", "exif", "gps", "photo", "image", "foto", "camera"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["jpg", "jpeg", "png", "webp", "heic", "gif", "tif", "tiff", "avif", "pdf", "mp4", "mov", "mkv", "avi", "webm", "m4v", "docx"], "description": "File to read"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["exiftool"], "stages": [["exiftool", "{in}"]]}
+      ],
+      "next": [
+        {"id": "media.meta.strip", "when": "remove them before publishing"}
+      ]
+    },
+    {
+      "id": "media.meta.strip",
+      "domain": "media",
+      "title": "Remove the metadata of a photo, keeping a copy of the original (exiftool)",
+      "ask": ["togli i metadati da una foto", "rimuovi gps ed exif da una immagine", "cancella i metadati di una foto", "remove metadata from a photo", "strip gps and exif data"],
+      "tags": ["exiftool", "metadata", "exif", "gps", "photo", "image", "foto", "strip", "clean", "privacy"],
+      "risk": "mut",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["jpg", "jpeg", "png", "webp", "heic", "gif", "tif", "tiff", "avif"], "description": "Photo to clean; the original stays as <name>_original"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["exiftool"], "stages": [["exiftool", "-all=", "-tagsfromfile", "@", "-orientation", "-icc_profile", "{in}"]], "creates": "{in}_original"}
+      ],
+      "next": [
+        {"id": "media.meta.show", "when": "check what is left"}
+      ]
+    },
+    {
+      "id": "media.image.favicon",
+      "domain": "media",
+      "title": "Make a favicon.ico from an image (magick)",
+      "ask": ["crea una favicon", "fai una favicon da un logo", "icona del sito da una immagine", "make a favicon", "create a favicon.ico from a logo", "converti un logo in favicon ico", "generate a website icon"],
+      "tags": ["magick", "imagemagick", "favicon", "ico", "icon", "icona", "logo", "png", "jpg", "svg"],
+      "risk": "mut",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["png", "jpg", "jpeg", "webp", "svg"], "description": "Image to start from; a transparent edge makes it square"},
+        "out": {"type": "path", "required": false, "ext": ["ico"], "description": "File to write; fab stops if it is already there", "default": "favicon.ico"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["magick"], "stages": [["magick", "-background", "none", "{in}", "-resize", "256x256", "-gravity", "center", "-extent", "256x256", "-define", "icon:auto-resize=48,32,16", "{out}"]], "creates": "{out}"}
+      ],
+      "next": [
+        {"id": "media.image.convert", "when": "you need a PNG too", "pass": {"in": "{in}"}}
+      ]
+    },
+    {
+      "id": "media.text.speak",
+      "domain": "media",
+      "title": "Read a text file aloud (say)",
+      "ask": ["leggi ad alta voce un testo", "leggimi un file di testo", "fai leggere un testo al computer", "read a text aloud", "read this file out loud", "pronuncia il contenuto di un file di testo", "ascolta un testo letto dal mac"],
+      "tags": ["say", "voice", "speech", "aloud", "tts", "testo"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["txt", "md"], "description": "Text to read"},
+        "voice": {"type": "enum", "required": false, "default": "Alice", "values": ["Alice", "Daniel", "Samantha"], "description": "macOS only: Alice is Italian, Daniel and Samantha are English"}
+      },
+      "variants": [
+        {"os": ["darwin"], "requires": ["say"], "stages": [["say", "-v", "{voice}", "-f", "{in}"]]},
+        {"os": ["linux"], "requires": ["espeak-ng"], "stages": [["espeak-ng", "-v", "it", "-f", "{in}"]]}
+      ]
+    },
+    {
+      "id": "docs.pdf.text",
+      "domain": "docs",
+      "title": "Extract the text of a PDF (pdftotext)",
+      "ask": ["estrai il testo da un pdf", "converti un pdf in testo", "leggi il testo di un pdf", "extract text from a pdf", "convert pdf to text"],
+      "tags": ["pdftotext", "poppler", "pdf", "text", "testo", "extract"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["pdf"], "description": "PDF to read"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["pdftotext"], "stages": [["pdftotext", "-layout", "{in}", "-"]]}
+      ],
+      "next": [
+        {"id": "docs.pdf.ocr", "when": "nothing comes out: it is a scan"}
+      ]
+    },
+    {
+      "id": "docs.pdf.info",
+      "domain": "docs",
+      "title": "Show pages, author and dates of a PDF (pdfinfo)",
+      "ask": ["quante pagine ha un pdf", "informazioni su un pdf", "autore di un pdf", "how many pages does a pdf have", "pdf properties"],
+      "tags": ["pdfinfo", "poppler", "pdf", "pages", "pagine", "author", "info"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["pdf"], "description": "PDF to read"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["pdfinfo"], "stages": [["pdfinfo", "{in}"]]}
+      ],
+      "next": [
+        {"id": "docs.pdf.text", "when": "read what it says"}
+      ]
+    },
+    {
+      "id": "docs.pdf.images",
+      "domain": "docs",
+      "title": "Turn the pages of a PDF into PNG images (pdftoppm)",
+      "ask": ["trasforma le pagine di un pdf in immagini", "converti pdf in png", "pagine del pdf come immagine", "turn pdf pages into images", "convert pdf to png"],
+      "tags": ["pdftoppm", "poppler", "pdf", "png", "image", "pages"],
+      "risk": "mut",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["pdf"], "description": "PDF to read"},
+        "dpi": {"type": "int", "units": ["dpi"], "required": false, "default": "150", "min": 30, "max": 600, "description": "Resolution"},
+        "out": {"type": "path", "required": false, "default": "page", "description": "Start of the names to write: page-1.png, page-2.png"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["pdftoppm"], "stages": [["pdftoppm", "-r", "{dpi}", "-png", "{in}", "{out}"]], "creates": "{out}-*.png"}
+      ],
+      "next": [
+        {"id": "docs.pdf.info", "when": "how many pages it has"}
+      ]
+    },
+    {
+      "id": "docs.pdf.ocr",
+      "domain": "docs",
+      "title": "Make a scanned PDF searchable with OCR (ocrmypdf)",
+      "ask": ["fai ocr di una scansione", "rendi ricercabile un pdf scannerizzato", "testo da un pdf scansionato", "ocr a scanned pdf", "recognize text in a scanned document"],
+      "tags": ["ocrmypdf", "tesseract", "ocr", "pdf", "scan", "searchable", "scansione"],
+      "risk": "mut",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["pdf"], "description": "Scanned PDF"},
+        "lang": {"type": "pattern", "required": false, "default": "ita+eng", "description": "Tesseract languages; tesseract --list-langs shows the installed ones"},
+        "out": {"type": "path", "required": false, "default": "searchable.pdf", "description": "File to write; fab stops if it is already there"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["ocrmypdf"], "stages": [["ocrmypdf", "-l", "{lang}", "--skip-text", "{in}", "{out}"]], "creates": "{out}"}
+      ],
+      "next": [
+        {"id": "docs.pdf.text", "when": "get the text out"}
+      ]
+    },
+    {
+      "id": "docs.pdf.merge",
+      "domain": "docs",
+      "title": "Merge two PDF files into one (pdfunite)",
+      "ask": ["unisci due pdf", "metti insieme più pdf in un file solo", "unire pdf", "merge two pdf files", "combine pdf files"],
+      "tags": ["pdfunite", "poppler", "pdf", "merge", "combine", "unire"],
+      "risk": "mut",
+      "network": "offline",
+      "params": {
+        "first": {"type": "path", "required": true, "ext": ["pdf"], "description": "First PDF"},
+        "second": {"type": "path", "required": true, "ext": ["pdf"], "description": "Second PDF"},
+        "out": {"type": "path", "required": false, "default": "merged.pdf", "description": "File to write; fab stops if it is already there"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["pdfunite"], "stages": [["pdfunite", "{first}", "{second}", "{out}"]], "creates": "{out}"}
+      ],
+      "next": [
+        {"id": "docs.pdf.info", "when": "check the number of pages"}
+      ]
+    },
+    {
+      "id": "docs.md.pdf",
+      "domain": "docs",
+      "title": "Convert a Markdown file to PDF (pandoc, typst)",
+      "ask": ["converti markdown in pdf", "fai un pdf da un file md", "da markdown a pdf", "convert markdown to pdf", "make a pdf from markdown"],
+      "tags": ["pandoc", "typst", "markdown", "md", "pdf", "convert"],
+      "risk": "mut",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["md", "markdown"], "description": "Markdown file"},
+        "out": {"type": "path", "required": false, "default": "document.pdf", "description": "File to write; fab stops if it is already there"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["pandoc", "typst"], "stages": [["pandoc", "{in}", "-o", "{out}", "--pdf-engine=typst"]], "creates": "{out}"}
+      ],
+      "next": [
+        {"id": "docs.md.docx", "when": "someone has to edit it"}
+      ]
+    },
+    {
+      "id": "docs.md.docx",
+      "domain": "docs",
+      "title": "Convert a Markdown file to a Word document (pandoc)",
+      "ask": ["converti markdown in word", "crea un docx da un file markdown", "da markdown a word", "convert markdown to docx", "make a word document from markdown"],
+      "tags": ["pandoc", "markdown", "md", "word", "docx", "convert", "microsoft"],
+      "risk": "mut",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["md", "markdown"], "description": "Markdown file"},
+        "out": {"type": "path", "required": false, "default": "document.docx", "description": "File to write; fab stops if it is already there"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["pandoc"], "stages": [["pandoc", "{in}", "-o", "{out}"]], "creates": "{out}"}
+      ],
+      "next": [
+        {"id": "docs.md.pdf", "when": "nobody has to edit it"}
+      ]
+    },
+    {
+      "id": "sec.secrets.scan",
+      "domain": "sec",
+      "title": "Find passwords and keys in the history of a repository (gitleaks)",
+      "ask": ["cerca segreti nel repo", "ci sono password o chiavi nel codice", "token committato per errore", "scan the repo for leaked secrets", "find secrets in git history"],
+      "tags": ["gitleaks", "secrets", "segreti", "password", "token", "api", "key", "leak", "repo"],
+      "exit_1": "gitleaks found at least one secret",
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "path": {"type": "path", "required": false, "default": ".", "description": "Repository"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["gitleaks"], "stages": [["gitleaks", "git", "--no-banner", "--redact", "{path}"]]}
+      ],
+      "next": [
+        {"id": "sec.repo.gate", "when": "all the checks together"}
+      ]
+    },
+    {
+      "id": "sec.deps.vulns",
+      "domain": "sec",
+      "title": "Find known vulnerabilities in the dependencies of a project (osv-scanner)",
+      "ask": ["le dipendenze hanno vulnerabilità", "cerca cve nelle librerie del progetto", "dipendenze vulnerabili", "check dependencies for known vulnerabilities", "vulnerable packages"],
+      "tags": ["osv-scanner", "osv", "cve", "vulnerability", "dependencies", "dipendenze", "library", "package"],
+      "exit_1": "osv-scanner found known vulnerabilities",
+      "risk": "ro",
+      "network": "required",
+      "params": {
+        "path": {"type": "path", "required": false, "default": ".", "description": "Project"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["osv-scanner"], "stages": [["osv-scanner", "scan", "source", "-r", "{path}"]]}
+      ],
+      "next": [
+        {"id": "sec.def0.scan", "when": "look for malicious code too"}
+      ]
+    },
+    {
+      "id": "sec.file.hash",
+      "domain": "sec",
+      "title": "Compute the SHA-256 of a file (shasum)",
+      "ask": ["calcola lo sha256 di un file", "checksum di un file", "impronta hash di un file", "compute the sha256 of a file", "file checksum"],
+      "tags": ["shasum", "sha256sum", "sha256", "hash", "checksum", "integrity"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "description": "File to read"}
+      },
+      "variants": [
+        {"os": ["darwin"], "requires": ["shasum"], "stages": [["shasum", "-a", "256", "{in}"]]},
+        {"os": ["linux"], "requires": ["sha256sum"], "stages": [["sha256sum", "{in}"]]}
+      ],
+      "next": []
+    },
+    {
+      "id": "sec.cert.file",
+      "domain": "sec",
+      "title": "Read a certificate file: names, issuer and dates (openssl)",
+      "ask": ["leggi un certificato pem", "quando scade un certificato in un file crt", "contenuto di un certificato", "show the content of a pem certificate", "read a crt file"],
+      "tags": ["openssl", "certificate", "certificato", "pem", "crt", "cer", "x509"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["pem", "crt", "cer"], "description": "Certificate file"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["openssl", "awk"], "stages": [["openssl", "x509", "-in", "{in}", "-noout", "-subject", "-issuer", "-dates", "-text"],
+            ["awk", "/^(subject|issuer|notBefore|notAfter) *=/ {n++; print $0} /Subject Alternative Name/ {getline; sub(/^ +/, \"\"); print \"names: \" $0} END {exit !n}"]]}
+      ],
+      "next": [
+        {"id": "net.tls.expiry", "when": "look at the one a site serves"}
+      ]
+    },
+    {
+      "id": "sec.cert.csr",
+      "domain": "sec",
+      "title": "Create a certificate request (CSR) and its private key, without a password (openssl)",
+      "ask": ["crea una csr", "genera una richiesta di certificato", "csr con una chiave nuova", "create a csr", "generate a certificate signing request"],
+      "tags": ["openssl", "csr", "certificate", "certificato", "richiesta", "request", "chiave"],
+      "risk": "mut",
+      "network": "offline",
+      "params": {
+        "host": {"type": "host", "required": true, "description": "Name that the certificate is for"},
+        "out": {"type": "path", "required": false, "description": "Name of the two files to write, .key and .csr; fab stops if one is already there", "default": "request"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["openssl"], "stages": [["openssl", "req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", "{out}.key", "-out", "{out}.csr", "-subj", "/CN={host}", "-addext", "subjectAltName=DNS:{host}"]], "creates": "{out}.[ck][se][ry]"}
+      ],
+      "next": [
+        {"id": "sec.cert.match", "when": "the certificate has arrived"}
+      ]
+    },
+    {
+      "id": "sec.cert.match",
+      "domain": "sec",
+      "title": "Check that a private key and a certificate go together (openssl)",
+      "ask": ["la chiave corrisponde al certificato", "chiave privata e certificato combaciano", "verifica chiave e certificato", "does the private key match the certificate", "check that key and certificate match", "chiave e certificato sono della stessa coppia"],
+      "tags": ["openssl", "certificate", "certificato", "key", "chiave", "match", "pem", "crt"],
+      "exit_1": "the two do not go together, or one of the files could not be read",
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "cert": {"type": "path", "required": true, "ext": ["pem", "crt", "cer"], "description": "Certificate file"},
+        "key": {"type": "path", "required": true, "ext": ["key", "pem"], "description": "Private key file"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["openssl", "awk"], "stages": [["openssl", "pkcs12", "-export", "-in", "{cert}", "-inkey", "{key}", "-passout", "pass:"], ["openssl", "pkcs12", "-nokeys", "-passin", "pass:"], ["awk", "/localKeyID/ {m = 1} /^ *subject/ && !s {s = $0} END {if (m) print \"the key belongs to this certificate: \" s; exit !m}"]]}
+      ],
+      "next": [
+        {"id": "sec.cert.file", "when": "see its names and dates", "pass": {"in": "{cert}"}}
+      ]
+    },
+    {
+      "id": "sec.cert.pem",
+      "domain": "sec",
+      "title": "Convert a binary certificate (DER) to PEM (openssl)",
+      "ask": ["converti un certificato da der a pem", "trasforma un certificato binario in pem", "convert a certificate from der to pem", "binary certificate to pem"],
+      "tags": ["openssl", "certificate", "certificato", "der", "pem", "cer", "convert"],
+      "risk": "mut",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["der", "cer", "crt"], "description": "Certificate in DER form"},
+        "out": {"type": "path", "required": false, "description": "File to write; fab stops if it is already there", "default": "certificate.pem"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["openssl"], "stages": [["openssl", "x509", "-inform", "DER", "-in", "{in}", "-out", "{out}"]], "creates": "{out}"}
+      ],
+      "next": [
+        {"id": "sec.cert.file", "when": "see its names and dates", "pass": {"in": "{out}"}}
+      ]
+    },
+    {
+      "id": "dev.shell.lint",
+      "domain": "dev",
+      "title": "Find the mistakes in a shell script (shellcheck)",
+      "ask": ["controlla uno script bash", "errori in uno script shell", "lint a shell script", "check a shell script"],
+      "tags": ["shellcheck", "bash", "shell", "sh", "script", "lint"],
+      "exit_1": "shellcheck has something to say about the script",
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["sh", "bash"], "description": "Script"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["shellcheck"], "stages": [["shellcheck", "{in}"]]}
+      ],
+      "next": []
+    },
+    {
+      "id": "dev.actions.lint",
+      "domain": "dev",
+      "title": "Check the GitHub Actions workflows of this repository (actionlint)",
+      "ask": ["controlla un workflow github actions", "il file yaml della action è valido", "errori nel workflow github", "lint github actions workflows", "check workflow syntax"],
+      "tags": ["actionlint", "github", "actions", "workflow", "yaml", "lint", "validate"],
+      "exit_1": "actionlint found problems in the workflows",
+      "risk": "ro",
+      "network": "offline",
+      "params": {},
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["actionlint"], "stages": [["actionlint"]]}
+      ],
+      "next": [
+        {"id": "dev.ci.runs", "when": "how the last runs went"}
+      ]
+    },
+    {
+      "id": "dev.json.check",
+      "domain": "dev",
+      "title": "Check and pretty-print a JSON file (jq)",
+      "ask": ["questo file json è valido", "formatta un json", "errori in un file json", "validate and pretty print a json file", "format json"],
+      "tags": ["jq", "json", "format", "valid", "pretty", "syntax"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["json"], "description": "JSON file"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["jq"], "stages": [["jq", ".", "{in}"]]}
+      ],
+      "next": []
+    },
+    {
+      "id": "dev.sqlite.tables",
+      "domain": "dev",
+      "title": "List the tables of a SQLite database (sqlite3)",
+      "ask": ["che tabelle ha un database sqlite", "apri un file sqlite", "struttura di un database sqlite", "list the tables of a sqlite database", "open a sqlite file"],
+      "tags": ["sqlite3", "sqlite", "db", "database", "tables", "tabelle", "schema"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "in": {"type": "path", "required": true, "ext": ["db", "sqlite", "sqlite3"], "description": "Database file"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["sqlite3"], "stages": [["sqlite3", "-readonly", "{in}", ".tables"]]}
+      ],
+      "next": []
+    },
+    {
+      "id": "dev.pr.open",
+      "domain": "dev",
+      "title": "List the open pull requests on your GitHub repositories (gh)",
+      "ask": ["quali pr aspettano", "pull request aperte sui miei repository", "pr aperte da guardare", "which pull requests are open", "list my open pull requests"],
+      "tags": ["gh", "github", "pr", "pull", "request", "review"],
+      "risk": "ro",
+      "network": "required",
+      "params": {
+        "limit": {"type": "int", "required": false, "default": "30", "min": 1, "max": 200, "description": "How many"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["gh"], "stages": [["gh", "search", "prs", "--state", "open", "--owner", "@me", "--limit", "{limit}"]]}
+      ],
+      "next": [
+        {"id": "dev.ci.runs", "when": "whether their checks pass"}
+      ]
+    },
+    {
+      "id": "dev.ci.runs",
+      "domain": "dev",
+      "title": "Show the latest GitHub Actions runs of this repository (gh run)",
+      "ask": ["come sono andate le ultime action github", "la ci su github è verde", "stato della build su github", "show the latest github actions runs", "is the ci green"],
+      "tags": ["gh", "github", "actions", "ci", "run", "workflow", "build", "pipeline"],
+      "risk": "ro",
+      "network": "required",
+      "params": {
+        "limit": {"type": "int", "required": false, "default": "10", "min": 1, "max": 100, "description": "How many"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["gh"], "stages": [["gh", "run", "list", "--limit", "{limit}"]]}
+      ],
+      "next": [
+        {"id": "dev.actions.lint", "when": "check the workflow files"}
+      ]
+    },
+    {
+      "id": "dev.issue.open",
+      "domain": "dev",
+      "title": "List the open issues of this repository (gh issue)",
+      "ask": ["issue aperte di questo repository", "lista delle issue github", "segnalazioni aperte", "list open issues", "github issues"],
+      "tags": ["gh", "github", "issue", "segnalazioni", "bug"],
+      "risk": "ro",
+      "network": "required",
+      "params": {
+        "limit": {"type": "int", "required": false, "default": "30", "min": 1, "max": 200, "description": "How many"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["gh"], "stages": [["gh", "issue", "list", "--limit", "{limit}"]]}
+      ],
+      "next": [
+        {"id": "dev.pr.open", "when": "who is working on them"}
+      ]
+    },
+    {
+      "id": "dev.mr.open",
+      "domain": "dev",
+      "title": "List the open merge requests of this repository (glab)",
+      "ask": ["merge request aperte su gitlab", "quali mr ho su gitlab", "mr da unire", "list open merge requests", "gitlab merge requests"],
+      "tags": ["glab", "gitlab", "mr", "merge", "request", "review"],
+      "risk": "ro",
+      "network": "required",
+      "params": {},
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["glab"], "stages": [["glab", "mr", "list"]]}
+      ],
+      "next": []
+    },
+    {
+      "id": "dev.git.search",
+      "domain": "dev",
+      "title": "Find the commits that added or removed a text (git log -S)",
+      "ask": ["quando è stata aggiunta questa riga nel codice", "cerca una parola nella storia di git", "quale commit ha introdotto questo testo", "search the git history for a string", "which commit added this line"],
+      "tags": ["git", "history", "storia", "commit", "log", "search", "pickaxe"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "text": {"type": "pattern", "required": true, "description": "Exact text"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["git"], "stages": [["git", "log", "--oneline", "--all", "-S{text}"]]}
+      ],
+      "next": [
+        {"id": "sys.file.grep", "when": "look in the files of today"}
+      ]
+    },
+    {
+      "id": "sys.file.find",
+      "domain": "sys",
+      "title": "Find a file by its name (find)",
+      "ask": ["trova un file per nome", "dove ho messo un file", "cercare un file dal nome", "find a file by name", "where is my file"],
+      "tags": ["find", "file", "name", "nome", "search", "locate"],
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "name": {"type": "pattern", "required": true, "description": "Part of the name"},
+        "path": {"type": "path", "required": false, "default": ".", "description": "Folder to search"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["find"], "stages": [["find", "{path}", "-iname", "*{name}*", "-not", "-path", "*/.git/*"]]}
+      ],
+      "next": [
+        {"id": "sys.file.grep", "when": "search what is written inside"}
+      ]
+    },
+    {
+      "id": "sys.file.grep",
+      "domain": "sys",
+      "title": "Find the files that contain a text (grep)",
+      "ask": ["cerca una parola dentro i file", "quali file contengono un testo", "cerca testo nei file di una cartella", "search for text in files", "which files contain a word"],
+      "tags": ["grep", "text", "testo", "word", "parola", "files", "search", "content"],
+      "exit_1": "no file there contains that text",
+      "risk": "ro",
+      "network": "offline",
+      "params": {
+        "text": {"type": "pattern", "required": true, "description": "Text or regular expression"},
+        "path": {"type": "path", "required": false, "default": ".", "description": "Folder to search"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["grep"], "stages": [["grep", "-rnI", "--exclude-dir=.git", "-e", "{text}", "{path}"]]}
+      ],
+      "next": [
+        {"id": "sys.file.find", "when": "search by name"}
+      ]
+    },
+    {
+      "id": "sys.file.archive",
+      "domain": "sys",
+      "title": "Pack a folder into a compressed archive (tar)",
+      "ask": ["comprimi una cartella", "crea un archivio tar gz", "archivia una cartella", "compress a folder into an archive", "create a tar archive"],
+      "tags": ["tar", "gzip", "archive", "archivio", "folder", "cartella", "directory", "compress", "zip"],
+      "risk": "mut",
+      "network": "offline",
+      "params": {
+        "folder": {"type": "path", "required": true, "description": "Folder to pack"},
+        "out": {"type": "path", "required": false, "default": "archive.tar.gz", "description": "File to write; fab stops if it is already there"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["tar"], "stages": [["tar", "-czf", "{out}", "{folder}"]], "creates": "{out}"}
+      ],
+      "next": [
+        {"id": "net.copy.remote", "when": "send it to another machine"}
+      ]
+    },
+    {
+      "id": "sys.apps.outdated",
+      "domain": "sys",
+      "title": "List the installed programs that have an update (brew)",
+      "ask": ["quali programmi sono da aggiornare", "pacchetti homebrew vecchi", "aggiornamenti disponibili per i programmi", "which packages are outdated", "available software updates"],
+      "tags": ["brew", "homebrew", "apt", "packages", "outdated", "update", "upgrade", "programmi"],
+      "risk": "ro",
+      "network": "required",
+      "params": {},
+      "variants": [
+        {"os": ["darwin"], "requires": ["brew"], "stages": [["brew", "outdated"]]},
+        {"os": ["linux"], "requires": ["apt"], "stages": [["apt", "list", "--upgradable"]]}
+      ],
+      "next": []
+    },
+    {
+      "id": "net.copy.remote",
+      "domain": "net",
+      "title": "Copy a folder to another machine over SSH (rsync)",
+      "ask": ["copia una cartella su un server", "manda dei file a un altro computer via ssh", "copiare file su un server remoto", "copy a folder to a remote host", "send files to a server"],
+      "tags": ["rsync", "ssh", "scp", "copy", "copia", "remote", "server", "transfer"],
+      "risk": "mut",
+      "network": "required",
+      "params": {
+        "from": {"type": "path", "remote": true, "required": true, "description": "Local file or folder"},
+        "to": {"type": "path", "remote": true, "required": true, "description": "Where: user@host:/folder/"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["rsync"], "stages": [["rsync", "-avz", "--partial", "{from}", "{to}"]]}
+      ],
+      "next": [
+        {"id": "app.rsync.dryrun", "when": "see what would change first"}
+      ]
+    },
+    {
+      "id": "net.file.download",
+      "domain": "net",
+      "title": "Download a file from a URL into this folder (curl)",
+      "ask": ["scarica un file da internet", "scarica un url", "scaricare un file da un link", "download a file from a url", "download from a link"],
+      "tags": ["curl", "wget", "download", "scarica", "url", "link", "file"],
+      "risk": "mut",
+      "network": "required",
+      "params": {
+        "url": {"type": "url", "required": true, "description": "http or https address of the file"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["curl"], "stages": [["curl", "-fL", "--no-clobber", "--remote-name", "{url}"]]}
+      ],
+      "next": [
+        {"id": "sec.file.hash", "when": "check it against the published digest"}
+      ]
+    },
+    {
+      "id": "net.host.scan",
+      "domain": "net",
+      "title": "Find the open ports and services of another machine (nmap)",
+      "ask": ["scansiona le porte di un host", "quali servizi espone un server", "porte aperte di un altro computer", "scan the open ports of a remote host", "nmap a server"],
+      "tags": ["nmap", "scan", "ports", "porte", "services", "remote", "host"],
+      "risk": "ro",
+      "network": "required",
+      "params": {
+        "host": {"type": "host", "required": true, "description": "A machine you are allowed to scan"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["nmap"], "stages": [["nmap", "-sV", "{host}"]]}
+      ],
+      "next": [
+        {"id": "net.host.ping", "when": "it does not answer"}
+      ]
+    },
+    {
+      "id": "net.host.ping",
+      "domain": "net",
+      "title": "Check whether a machine answers (ping)",
+      "ask": ["fai ping a un host", "il server risponde", "un host è raggiungibile", "ping a host", "is a server reachable"],
+      "tags": ["ping", "host", "reachable", "raggiungibile", "up", "alive", "icmp"],
+      "risk": "ro",
+      "network": "required",
+      "params": {
+        "host": {"type": "host", "required": true, "description": "Name or address"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["ping"], "stages": [["ping", "-c", "4", "{host}"]]}
+      ],
+      "next": [
+        {"id": "net.host.scan", "when": "which services it has"}
+      ]
+    },
+    {
+      "id": "app.hf.download",
+      "domain": "app",
+      "title": "Download a model or a dataset from Hugging Face (hf)",
+      "ask": ["scarica un modello da hugging face", "prendi un dataset da huggingface", "scaricare modelli huggingface", "download a model from hugging face", "hugging face download"],
+      "tags": ["hf", "huggingface", "hugging", "face", "model", "modello", "dataset", "weights", "download"],
+      "risk": "mut",
+      "network": "required",
+      "params": {
+        "repo": {"type": "pattern", "required": true, "description": "Like org/name"}
+      },
+      "variants": [
+        {"os": ["darwin", "linux"], "requires": ["hf"], "stages": [["hf", "download", "{repo}"]]}
+      ],
+      "next": [
+        {"id": "app.lmget.list", "when": "the models already here"}
+      ]
+    }
+  ]
+}

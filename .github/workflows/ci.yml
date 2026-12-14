@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        go: ["1.25", "stable"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ matrix.go }}
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Unit and contract tests (-race)
+        run: go test -race -count=1 ./...
+
+      - name: Hermetic E2E suite
+        run: make test-e2e
+
+      - name: Build static binary and checksum
+        run: |
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/fabriziosalmi/fab-cli/internal/version.Version=${GITHUB_REF_NAME} -X github.com/fabriziosalmi/fab-cli/internal/version.Commit=${GITHUB_SHA::7}" -o bin/fab ./cmd/fab
+          shasum -a 256 bin/fab > bin/checksums.txt
+          cat bin/checksums.txt
