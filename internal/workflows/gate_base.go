@@ -26,6 +26,15 @@ const maxFindings = 20
 type gateBase struct {
 	commit string
 	dir    string // the top of the work tree
+	// accepted are the acceptances of the base in force, nil without any.
+	accepted *acceptSet
+
+	// The .l0git.json of the base, written for lgit by l0gitConfig.
+	l0gitOnce    sync.Once
+	l0gitDir     string
+	l0gitPath    string
+	l0gitDiffers bool
+	l0gitErr     error
 
 	once    sync.Once
 	scratch string
@@ -80,6 +89,9 @@ func (b *gateBase) checkout(ctx context.Context) (string, error) {
 }
 
 func (b *gateBase) remove() {
+	if b != nil && b.l0gitDir != "" {
+		_ = os.RemoveAll(b.l0gitDir)
+	}
 	if b != nil && b.scratch != "" {
 		_ = os.RemoveAll(b.scratch)
 	}
@@ -407,27 +419,41 @@ func judgeFindings(ctx context.Context, res *GateCheckResult, run toolRun, base 
 		res.Detail = fmt.Sprintf("exit %d, and its report has no finding that says why", run.exitCode)
 		return
 	}
-	fresh, note := found, ""
+	// Acceptances count only where the base was compared: a base that cannot be
+	// judged excuses nothing.
+	fresh, note, accepted, compared := found, "", 0, false
+	var ended map[int]string
 	if base != nil {
 		if before, err := findingsOfBase(ctx, base, again); err != nil {
 			note = " (not compared with the base: " + err.Error() + ")"
 		} else {
-			fresh = newFindings(found, before)
+			compared = true
+			fresh, accepted, ended = base.accepted.take(res.Tool, newFindings(found, before))
 		}
 	}
-	old := len(found) - len(fresh)
+	old, tail := len(found)-len(fresh)-accepted, ""
+	if accepted > 0 {
+		tail = fmt.Sprintf(", %d accepted", accepted)
+	}
 	if len(fresh) == 0 {
-		res.Status, res.Detail = "warn", "nothing new, "+counted(old, "old finding")
+		res.Status, res.Detail = "warn", "nothing new, "+counted(old, "old finding")+tail
 		return
 	}
-	for _, f := range fresh[:min(maxFindings, len(fresh))] {
-		res.Findings = append(res.Findings, f.String()+": "+f.message)
+	for i, f := range fresh[:min(maxFindings, len(fresh))] {
+		line := f.String() + ": " + f.message
+		if until, ok := ended[i]; ok {
+			line += " (its acceptance ended on " + until + ")"
+		}
+		res.Findings = append(res.Findings, line)
+		if compared && !f.unread {
+			res.Accept = append(res.Accept, acceptanceFor(res.Tool, f))
+		}
 	}
 	switch {
-	case base == nil || note != "":
+	case !compared:
 		res.Detail = counted(len(fresh), "finding") + note
 	default:
-		res.Detail = fmt.Sprintf("%s, %d old", counted(len(fresh), "new finding"), old)
+		res.Detail = fmt.Sprintf("%s, %d old%s", counted(len(fresh), "new finding"), old, tail)
 	}
 	res.Detail += ": " + fresh[0].String()
 }

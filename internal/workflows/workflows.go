@@ -63,6 +63,10 @@ type GateCheckResult struct {
 	NotRun bool `json:"not_run,omitempty"`
 	// Findings lists what blocks, when the tool says it in a report.
 	Findings []string `json:"findings,omitempty"`
+	// Accept has, for each new finding listed, the entry of .fab/accepted.json
+	// that would let it through once it is on the main branch, without its
+	// reason and its end.
+	Accept []Acceptance `json:"accept,omitempty"`
 }
 
 type GateReport struct {
@@ -79,6 +83,8 @@ type GateReport struct {
 	Skipped        int               `json:"skipped"`
 	Total          int               `json:"total"`
 	Checks         []GateCheckResult `json:"checks"`
+	// Accepted is there when the base or the work tree has .fab/accepted.json.
+	Accepted *GateAccepted `json:"accepted,omitempty"`
 }
 
 type GateOptions struct {
@@ -461,6 +467,9 @@ func RunGate(ctx context.Context, opts GateOptions) (*GateReport, error) {
 	} else {
 		report.BaseNote = err.Error() + ": every finding counts"
 	}
+	if !opts.All {
+		_, report.Accepted = loadAccepted(ctx, base, dir, acceptable(gateTools))
+	}
 	toolResults := make([]GateCheckResult, len(gateTools))
 	sem := make(chan struct{}, 4)
 	var wg sync.WaitGroup
@@ -486,6 +495,12 @@ func RunGate(ctx context.Context, opts GateOptions) (*GateReport, error) {
 		}
 		report.Checks = append(report.Checks, res)
 	}
+	if report.Accepted != nil {
+		finishAccepted(base.acceptedOrNil(), report.Accepted)
+		if report.Accepted.TreeError != "" {
+			report.Passed = false
+		}
+	}
 
 	finalizeGateReport(report)
 	return report, nil
@@ -509,6 +524,21 @@ func runGateTool(ctx context.Context, binDir, dir string, strict, online bool, s
 		}
 	}
 
+	// l0-git judges with the .l0git.json of the base: a branch does not turn
+	// off the checks that judge it.
+	var env []string
+	var config, configNote string
+	if spec.name == "l0-git" && base != nil {
+		path, differs, err := base.l0gitConfig(ctx)
+		if err != nil {
+			return GateCheckResult{Tool: spec.name, Status: "fail", ExitCode: 1, Detail: err.Error(),
+				DurationMs: time.Since(start).Milliseconds()}
+		}
+		env, config = []string{"LGIT_CONFIG=" + path}, path
+		if differs {
+			configNote = "the " + l0gitConfigFile + " of this tree counts once it is on the main branch"
+		}
+	}
 	runIn := func(dir string) (toolRun, error) {
 		args := spec.args
 		if spec.name == "def0" {
@@ -516,7 +546,9 @@ func runGateTool(ctx context.Context, binDir, dir string, strict, online bool, s
 		}
 		cmd := toolCommand(ctx, online, binPath, args...)
 		cmd.Dir = dir
-		return runForReport(cmd, spec.scratchEnv)
+		run, err := runForReport(cmd, spec.scratchEnv, env...)
+		run.config, run.configNote = config, configNote
+		return run, err
 	}
 	res := GateCheckResult{Tool: spec.name, Status: "pass"}
 	run, err := runIn(dir)

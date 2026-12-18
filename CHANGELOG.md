@@ -4,6 +4,14 @@ All notable changes to `fab-cli` are documented in this file. The versions up to
 
 ## [Unreleased]
 
+## [v1.4.4] - 2026-12-18
+
+### Security
+- A branch could turn off the `l0-git` checks that judge it, the secrets scan included, by adding them to its own `.l0git.json`: `fab gate` passed with conflict markers that it blocks without that file. The gate now gives `lgit` the `.l0git.json` of the main branch (`LGIT_CONFIG`), so what a branch turns off counts once it is there, and it fails the check when `lgit` does not say it read that file. It needs l0-git 0.4.3 or later.
+
+### Added
+- `fab gate` and `fab ship` let through the findings accepted in `.fab/accepted.json` on the main branch: one entry per finding, with its tool, rule, file and line, a reason and an end at most 90 days ahead. An entry that a branch adds counts once it is on the main branch, so a change cannot let itself through. Findings of `l0-git` (secrets) and `slopless` cannot be accepted. A new finding comes with the entry that would accept it, and the report says what each acceptance did.
+
 ## [v1.4.3] - 2026-12-18
 
 ### Fixed

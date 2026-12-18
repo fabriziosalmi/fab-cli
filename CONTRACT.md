@@ -294,7 +294,7 @@ In a linked work tree, `fab ship`, `fab gate` and `fab guard` use the name of th
 
 | Check | Command | Verdict |
 |---|---|---|
-| `l0-git` | `lgit check .` | Read from its report, because `lgit` exits `0` whatever it finds. A finding of severity `error` fails the gate; the others are counted. No readable report is a failure. It runs on an empty database: findings ignored in the user's own one still count, those ignored in the `.l0git.json` of the repository do not. |
+| `l0-git` | `lgit check .` | Read from its report, because `lgit` exits `0` whatever it finds. A finding of severity `error` fails the gate; the others are counted. No readable report is a failure. It runs on an empty database: findings ignored in the user's own one still count. Those ignored in the `.l0git.json` of the main branch do not: `fab` hands that file to `lgit` (`LGIT_CONFIG`, `{}` when the base has none), so what a branch turns off counts once it is there, and the detail says when the copy of the work tree differs. An `lgit` that does not say it read that file (before l0-git 0.4.3) fails the check, and so does a base whose copy is not a regular file. Without a base, the copy of the work tree counts. |
 | `slopless` | `slopless --min-severity error "**/*"` | Advice: errors in tracked files are a `warn`, never a `fail`. `skipped` when it crashes or when none of its rules covers a file here. |
 | `def0` | `def0 scan --format sarif .` | Its exit code, then what is new. Tracked files only, when `def0` can. |
 | registry `gate_args` | as registered | Its exit code, then what is new if it printed a SARIF report. With `sarif` as a value of its arguments (`--format sarif`, `--sarif`), a run without a report on stdout is a failure. |
@@ -309,6 +309,22 @@ Findings that were already there do not block. When a tool fails with a SARIF 2.
 - A finding without a line on a symbolic link is about where the link points, as `readlink` gives it, not about what is there: it is old while the link points to the same place, even when that is a directory or a file whose content changed, and new when the link points elsewhere or a regular file takes its place.
 - A tool that exits `0` is judged by its report all the same: a result of level `error`, or a run that says it did not succeed, counts as a failure of the tool.
 - A base that cannot be read or judged excuses nothing.
+
+A finding that should not block is accepted in `.fab/accepted.json`, and only the copy of that file on the base counts. What a branch adds to it counts once it has reached the main branch: a change cannot let itself through, and the acceptance goes through review on its own.
+
+```json
+{"version": 1, "accepted": [
+  {"tool": "def0", "rule": "D0-IDE-008", "file": ".claude", "text": "-> .agents",
+   "reason": "the agents share one folder", "until": "2027-03-01"}
+]}
+```
+
+- An entry lets through one finding: the same tool, rule, file and `text`, the line as the gate reads it (a link target as `-> target`, the SHA256 of a file for a finding without a line). On an edited line it no longer counts. For each new finding the report gives its entry in `accept`, without `reason` and `until`.
+- `reason` is required, and `until` is a day at most 90 days ahead. After that day the finding blocks again, and the gate says that its acceptance ended.
+- Only the findings of checks judged by what is new can be accepted: `def0` and the registry tools with a SARIF report. Not those of `l0-git` (secrets, credentials, conflict markers), whose own ignores are in its `.l0git.json`, nor those of `slopless`, which only advises.
+- They count only where the base was compared, and not with `--all`.
+- A file in the work tree that is not valid, or is not a regular file, fails the gate, so that it does not reach the main branch like that. One on the base that cannot be read accepts nothing.
+- The report has `accepted`: the acceptances of the base in force, the findings they let through, those that ended, those that let nothing through, and those only in the work tree. A check with accepted findings says how many in its detail, and so does the receipt of `fab ship`.
 
 Pushed is accepted: a finding that reached the main branch without the gate is old from then on. In a pipeline on the main branch, use `--base` with the commit before the push. `fab ship` always compares with the main branch, and the receipt records the commit in `gate_base`.
 
