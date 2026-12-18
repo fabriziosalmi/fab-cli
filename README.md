@@ -43,7 +43,7 @@ The zsh completion also lets you type `?` and apostrophes in a question as they 
 
 When the first word is not a command, a tool or a value `fab` recognises, the whole line is a question. `fab` searches offline, and answers or says that it has no answer.
 
-A question never starts a command: `fab` prints the line and you run it. When it is not sure, it lists what comes close instead of stating one; at a terminal you pick by number, a script gets exit `1`. Words typed without the space between them are taken apart (`rinnovouncertificato`). The questions without an answer are kept in a file on your machine (`fab gaps`), which is never sent; `FAB_NO_GAPS=1` stops it.
+A question never starts a command: `fab` prints the line and you run it. `--exec`, `--yes` or `--copy` after a question do not change that: `fab` shows the answer, says that the option did nothing, gives the `fab cmd` line to type, and exits `1`. When it is not sure, it lists what comes close instead of stating one; at a terminal you pick by number, a script gets exit `1`. Words typed without the space between them are taken apart (`rinnovouncertificato`). The questions without an answer are kept in a file on your machine (`fab gaps`), which is never sent; `FAB_NO_GAPS=1` stops it.
 
 An answer can be wrong: read the line before you run it. On 120 questions written by a model that had not seen `fab`, a third of them about things it may not cover, and judged by another that did not know which version had answered (14 December 2026):
 

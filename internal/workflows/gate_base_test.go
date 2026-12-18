@@ -299,3 +299,65 @@ func TestAReportThatDoesNotSayOkIsNotAPass(t *testing.T) {
 		})
 	}
 }
+
+// fakeLinkTool reports every symbolic link of the tree as a finding without a
+// line, as def0 does with D0-IDE-008 and D0-AI-003.
+const fakeLinkTool = `#!/bin/sh
+[ "$2" = --help ] && exit 0
+res=$(find . -type l | sort | awk '{ sub(/^\.\//, ""); printf "%s{\"ruleId\":\"L1\",\"level\":\"warning\",\"message\":{\"text\":\"a link\"},\"locations\":[{\"physicalLocation\":{\"artifactLocation\":{\"uri\":\"%s\"}}}]}", (NR>1?",":""), $0 }')
+code=0
+[ -n "$res" ] && code=1
+echo "{\"version\":\"2.1.0\",\"runs\":[{\"results\":[$res]}]}"
+exit $code
+`
+
+func linkIn(t *testing.T, dir, name, target string) {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGateJudgesALinkByWhereItPoints(t *testing.T) {
+	cases := []struct {
+		name           string
+		files          map[string]string
+		link, target   string
+		now            map[string]string
+		retarget       string
+		status, detail string
+	}{
+		{"a link to a directory stays old", map[string]string{"AGENTS.md": "one\n"}, ".claude", ".agents", map[string]string{"b.txt": "new\n"}, "", "warn", "nothing new, 1 old finding"},
+		{"a link to a file stays old when the file changes", map[string]string{"AGENTS.md": "one\n"}, "CLAUDE.md", "AGENTS.md", map[string]string{"AGENTS.md": "two\n"}, "", "warn", "nothing new, 1 old finding"},
+		{"a link that points elsewhere is new", map[string]string{"AGENTS.md": "one\n", "OTHER.md": "other\n"}, "CLAUDE.md", "AGENTS.md", nil, "OTHER.md", "fail", "1 new finding, 0 old: L1 CLAUDE.md"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			gitIn(t, dir, "init", "-q", "-b", "main")
+			if err := os.Mkdir(filepath.Join(dir, ".agents"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeFiles(t, filepath.Join(dir, ".agents"), map[string]string{"x.md": "x\n"})
+			writeFiles(t, dir, tc.files)
+			linkIn(t, dir, tc.link, tc.target)
+			gitIn(t, dir, "add", "-A")
+			gitIn(t, dir, "commit", "-q", "-m", "base")
+			gitIn(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+			writeFiles(t, dir, tc.now)
+			if tc.retarget != "" {
+				linkIn(t, dir, tc.link, tc.retarget)
+			}
+			gitIn(t, dir, "add", "-A")
+			gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "work")
+			_, got := gateWith(t, GateOptions{Dir: dir}, "def0", fakeLinkTool)
+			if got.Status != tc.status || !strings.Contains(got.Detail, tc.detail) {
+				t.Fatalf("got %s %q, want %s %q", got.Status, got.Detail, tc.status, tc.detail)
+			}
+		})
+	}
+}
