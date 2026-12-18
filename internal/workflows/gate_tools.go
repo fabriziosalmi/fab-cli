@@ -32,19 +32,25 @@ type toolRun struct {
 	dir            string
 	exitCode       int
 	stdout, stderr string
+	// config is the configuration file the tool was told to read, and
+	// configNote what the gate says about it.
+	config, configNote string
 }
 
 // runForReport runs cmd with stdout and stderr in files of their own. A Node
 // program that ends on an error drops what a pipe has not taken yet, and that is
 // the line that says what went wrong. scratchEnv is described in gateToolSpec.
-func runForReport(cmd *exec.Cmd, scratchEnv string) (run toolRun, err error) {
+func runForReport(cmd *exec.Cmd, scratchEnv string, env ...string) (run toolRun, err error) {
 	scratch, err := os.MkdirTemp("", "fab-gate-*")
 	if err != nil {
 		return run, err
 	}
 	defer func() { _ = os.RemoveAll(scratch) }()
 	if scratchEnv != "" {
-		cmd.Env = append(os.Environ(), scratchEnv+"="+filepath.Join(scratch, "state"))
+		env = append(env, scratchEnv+"="+filepath.Join(scratch, "state"))
+	}
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
 	}
 	outPath, errPath := filepath.Join(scratch, "stdout"), filepath.Join(scratch, "stderr")
 	stdout, err := os.Create(outPath)
@@ -90,6 +96,7 @@ func judgeL0Git(_ context.Context, run toolRun) (status, detail string) {
 		GatesRun     []string `json:"gates_run"`
 		GatesIgnored []string `json:"gates_ignored"`
 		ConfigError  string   `json:"config_error"`
+		ConfigFile   string   `json:"config_file"`
 		Findings     []struct {
 			GateID   string `json:"gate_id"`
 			Severity string `json:"severity"`
@@ -99,6 +106,14 @@ func judgeL0Git(_ context.Context, run toolRun) (status, detail string) {
 	if err := json.Unmarshal([]byte(run.stdout), &rep); run.exitCode != 0 || err != nil {
 		return "fail", "no readable report: " + errorLine(run)
 	}
+	if run.config != "" && rep.ConfigFile != run.config {
+		return "fail", "could not judge with the " + l0gitConfigFile + " of the main branch: this lgit does not read LGIT_CONFIG (l0-git 0.4.3 or later does)"
+	}
+	defer func() {
+		if run.configNote != "" {
+			detail += "; " + run.configNote
+		}
+	}()
 	if len(rep.GatesRun) == 0 {
 		if len(rep.GatesIgnored) > 0 {
 			return "skipped", "the repository configuration turns every check off"
@@ -204,3 +219,6 @@ func counted(n int, noun string) string {
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
 }
+
+// Counted is counted for the commands that print a gate report.
+func Counted(n int, noun string) string { return counted(n, noun) }

@@ -85,7 +85,7 @@ A remote sync is protected by TLS only: there is no signature of the publisher.
 | `fab install <tool>` | `--online` | Install a release binary, refused without a matching SHA256 (optional Ed25519 `--pubkey`), or a Python tool through `uv` |
 | `fab upgrade <tool>` | `--online` | Upgrade static binary or `uv` tool (`--force`) |
 | `fab verify <file>` | offline | Ed25519 signature and SHA256 of a local file (`--sig`, `--pubkey`) |
-| `fab gate` | offline | Quality and security checks (`git-infra`, `l0-git`, `slopless`, `def0`, plus those of your registry). Blocks what is new since the pushed main branch; exports `--gitlab-codequality` and `--junit-out` |
+| `fab gate` | offline | Quality and security checks (`git-infra`, `l0-git`, `slopless`, `def0`, plus those of your registry). Blocks what is new since the pushed main branch, except findings accepted in `.fab/accepted.json` there; exports `--gitlab-codequality` and `--junit-out` |
 | `fab ship` | offline | Runs the test command that `git-infra` has for this repository, then the gate, and leaves a receipt |
 | `fab ship --check` | offline | Is that receipt still valid for the code as it is now? Runs nothing; exit `0` only if it is (`--commit HEAD` in a push hook) |
 | `fab guard on\|off\|status` | offline | Stop every `git push` from this repository whose code has no valid `fab ship` receipt, through a pre-push hook. It stops who forgets: `git push --no-verify` skips it, and a merge done on the forge never meets it |

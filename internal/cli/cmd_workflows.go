@@ -139,6 +139,7 @@ func cmdGate(ctx context.Context, streams IO, opts Options, mode posture.Mode, a
 		} else if rep.BaseNote != "" {
 			fmt.Fprintf(streams.Stdout, "  %s\n", stUI.Dim(rep.BaseNote))
 		}
+		printAccepted(streams, stUI, rep)
 		if rep.Executed == 0 {
 			if reg, err := registry.Load(opts.ConfigDir); err == nil {
 				if line := getLine(reg, []string{"l0-git", "def0"}); line != "" {
@@ -723,4 +724,38 @@ func cmdRepo(streams IO, opts Options, mode posture.Mode, args []string) int {
 	stUI := ui.NewStyle(streams.Stdout, false)
 	fmt.Fprintf(streams.Stdout, "%s\n\n%s\n", stUI.Bold(stUI.Blue(fmt.Sprintf("# %s (%d tokens)", doc.Repo, doc.Tokens))), stUI.RenderMarkdown(strings.TrimSpace(doc.Content)))
 	return 0
+}
+
+// printAccepted says what .fab/accepted.json did, and how to accept a finding
+// when one blocks.
+func printAccepted(streams IO, stUI ui.Style, rep *workflows.GateReport) {
+	if a := rep.Accepted; a != nil {
+		switch {
+		case a.Error != "":
+			fmt.Fprintf(streams.Stdout, "  %s\n", stUI.Dim("no acceptance counts: "+a.File+" of the base: "+a.Error))
+		case a.OnBase:
+			fmt.Fprintf(streams.Stdout, "  %s\n", stUI.Dim(fmt.Sprintf("%s of the base: %s in force, %s let through",
+				a.File, workflows.Counted(a.Counted, "acceptance"), workflows.Counted(a.Used, "finding"))))
+		}
+		if len(a.BranchOnly) > 0 {
+			fmt.Fprintf(streams.Stdout, "  %s\n", stUI.Dim(fmt.Sprintf("%s only in this tree, which count once on the main branch: %s",
+				workflows.Counted(len(a.BranchOnly), "acceptance"), strings.Join(a.BranchOnly, "; "))))
+		}
+		if len(a.Expired) > 0 {
+			fmt.Fprintf(streams.Stdout, "  %s\n", stUI.Dim("ended: "+strings.Join(a.Expired, "; ")))
+		}
+		if len(a.Unused) > 0 {
+			fmt.Fprintf(streams.Stdout, "  %s\n", stUI.Dim("let nothing through, to remove: "+strings.Join(a.Unused, "; ")))
+		}
+		if a.TreeError != "" {
+			fmt.Fprintf(streams.Stdout, "  %s %s\n", stUI.Icon("fail"), "the gate fails: "+a.File+" of this tree is not valid: "+a.TreeError)
+		}
+	}
+	for _, c := range rep.Checks {
+		if len(c.Accept) > 0 {
+			fmt.Fprintf(streams.Stdout, "  %s\n", stUI.Dim("to accept a finding: put its entry ('fab gate --json', accept) in "+workflows.AcceptedFile+
+				" with a reason and an end, and merge that to the main branch first"))
+			return
+		}
+	}
 }
