@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/fabriziosalmi/fab-cli/internal/answer"
@@ -21,8 +22,10 @@ import (
 
 // cmdAnswer is where fab ends when its first argument is not a command, a tool
 // or a value it recognises: it takes the whole line as a question. Exit 0 means
-// answered; 1 means that fab only has nearby topics, or nothing.
+// answered; 1 means that fab only has nearby topics, or nothing, or that the
+// question came with an option that only a command chosen by its id can take.
 func cmdAnswer(ctx context.Context, streams IO, opts Options, mode posture.Mode, reg *registry.Registry, query, didYouMean string) int {
+	query, refused := splitCmdFlags(query)
 	src := answer.DefaultSources(reg, opts.ConfigDir)
 	rep := answer.Find(src, query, 3)
 
@@ -40,17 +43,31 @@ func cmdAnswer(ctx context.Context, streams IO, opts Options, mode posture.Mode,
 				Hint:    "fab --help",
 			}
 		}
+		if len(refused) > 0 {
+			msg, hint := cmdFlagsRefusal(src, rep, query, refused)
+			env.OK = false
+			env.Error = &output.ErrorInfo{Code: output.ErrUsage, Message: msg, Hint: hint}
+		}
 		_ = output.WriteJSON(streams.Stdout, env)
-		return exitFor(rep.Answered)
+		return exitFor(rep.Answered && len(refused) == 0)
 	}
 
 	warnProblems(streams, rep)
 	// "porte aperte sul server" is close to "porta" and is still a question.
-	if didYouMean != "" && !search.Filler(strings.Fields(query)[0]) && (!rep.Answered || len(strings.Fields(query)) <= 2) {
+	if didYouMean != "" && query != "" && !search.Filler(strings.Fields(query)[0]) && (!rep.Answered || len(strings.Fields(query)) <= 2) {
 		fmt.Fprintf(streams.Stderr, "fab: %q is not a command, taken as a question; did you mean 'fab %s'?\n", strings.Fields(query)[0], didYouMean)
 	}
+	// The answer is still shown: the person asked for it. What fab did not do is
+	// said after it, and the exit code is the one of a refusal.
+	done := func(code int) int {
+		if len(refused) == 0 || code == exitInterrupted {
+			return code
+		}
+		msg, hint := cmdFlagsRefusal(src, rep, query, refused)
+		return emitErrorHint(streams, false, "answer", mode, output.ErrUsage, msg, hint)
+	}
 	if !rep.Answered {
-		return renderNearest(ctx, streams, opts, rep, query)
+		return done(renderNearest(ctx, streams, opts, rep, query))
 	}
 
 	st := ui.NewStyle(streams.Stdout, false)
@@ -84,7 +101,7 @@ func cmdAnswer(ctx context.Context, streams IO, opts Options, mode posture.Mode,
 		fmt.Fprintf(streams.Stdout, "\n%s %s\n", st.Bold("Tools:"), st.Cyan("fab "+strings.Join(rep.Tools, ", fab ")))
 	}
 	renderMore(streams, rep, shownFAQ)
-	return 0
+	return done(0)
 }
 
 func exitFor(ok bool) int {
@@ -92,6 +109,48 @@ func exitFor(ok bool) int {
 		return 0
 	}
 	return 1
+}
+
+// splitCmdFlags takes out of a question the options of 'fab cmd' that act on a
+// command: --exec, --yes and --copy. A question never runs or copies anything,
+// because fab chose its command by reading a sentence; the person runs it by id.
+func splitCmdFlags(query string) (string, []string) {
+	words := strings.Fields(query)
+	var flags, kept []string
+	for _, w := range words {
+		switch w {
+		case "--exec", "--yes", "--copy":
+			if !slices.Contains(flags, w) {
+				flags = append(flags, w)
+			}
+		default:
+			kept = append(kept, w)
+		}
+	}
+	if len(flags) == 0 {
+		return query, nil
+	}
+	return strings.Join(kept, " "), flags
+}
+
+// cmdFlagsRefusal says what a question did not do with flags, and gives the line
+// that does it: the command of the answer by its id or, without one, the search
+// that lists the ids.
+func cmdFlagsRefusal(src answer.Sources, rep answer.Report, query string, flags []string) (msg, hint string) {
+	runs := slices.Contains(flags, "--exec") || slices.Contains(flags, "--yes")
+	if runs {
+		msg = fmt.Sprintf("a question never runs a command, so %s did nothing: fab runs one only by its id", strings.Join(flags, " "))
+	} else {
+		msg = "a question never copies a command, so --copy did nothing: fab copies one only by its id"
+	}
+	if r := rep.Recipe(); rep.Answered && r != nil && !rep.AsksMeaning() && r.Agent == nil {
+		line := recipeCommand(src, *r)
+		if runs {
+			return msg, line.fab
+		}
+		return msg, line.copy
+	}
+	return msg, strings.TrimSpace("fab cmd " + quoteArgs(strings.Fields(query)))
 }
 
 // asksForMachineState reports whether the person wants to look at a machine
@@ -212,6 +271,7 @@ func renderDefinition(streams IO, m knowledge.SmallWorldsMatch) {
 // recipeLine is how to run a recipe.
 type recipeLine struct {
 	fab      string // through fab
+	copy     string // through fab, to the clipboard
 	tool     string // the command itself, "<name>" for the values still to choose
 	optional string // the values it has a default for, that the question did not give
 	complete bool   // it has every value it needs
@@ -220,10 +280,11 @@ type recipeLine struct {
 func recipeCommand(src answer.Sources, m recipes.SearchMatch) recipeLine {
 	store, err := recipes.Load(src.ConfigDir, filepath.Join(src.KnowledgeDir, "recipes"))
 	if err != nil {
-		return recipeLine{fab: "fab cmd " + m.ID}
+		return recipeLine{fab: "fab cmd " + m.ID, copy: "fab cmd " + m.ID + " --copy"}
 	}
 	var l recipeLine
 	l.fab, l.complete = answer.CommandFor(m, store.Recipes[m.ID])
+	l.copy = answer.CopyCommandFor(m, store.Recipes[m.ID])
 	l.tool = store.Preview(m.ID, m.Params, runtime.GOOS, src.BinDir)
 	var defaults []string
 	for _, name := range recipes.ParamNames(store.Recipes[m.ID]) {

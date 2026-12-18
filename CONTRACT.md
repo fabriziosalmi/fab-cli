@@ -306,6 +306,7 @@ Findings that were already there do not block. When a tool fails with a SARIF 2.
 - Something new is a `fail`, listed in `findings` (20 at most). Only old findings are a `warn` with their number.
 - These block, old or not: errors of `l0-git` (secrets, credentials in a URL, conflict markers), a tool that could not judge, a failure whose report does not say why, a report that is not SARIF.
 - A finding without a line is about the whole file, and is old only while the file is the same. One whose file or line `fab` cannot read is new.
+- A finding without a line on a symbolic link is about where the link points, as `readlink` gives it, not about what is there: it is old while the link points to the same place, even when that is a directory or a file whose content changed, and new when the link points elsewhere or a regular file takes its place.
 - A tool that exits `0` is judged by its report all the same: a result of level `error`, or a run that says it did not succeed, counts as a failure of the tool.
 - A base that cannot be read or judged excuses nothing.
 
@@ -348,6 +349,7 @@ It reads SARIF 2.1.0, the JSON of gitleaks and semgrep, JSON with `findings`, `i
 - Only when `stdin` and `stderr` are both a terminal, and without `--json`, `fab` asks which topic to show; the exit code is then `0` if one is picked.
 - The command cards of `fabgpt-faq` (`cmd/...`) are articles whose text is a command. `fab` shows them and has no option to run them.
 - A question never starts a command. When a recipe fits, `fab` prints the line to type.
+- `--exec`, `--yes` and `--copy` among the words of a question are not part of it and do nothing. `fab` shows the same answer, says so on `stderr` with the `fab cmd` line that runs (or copies) the command by its id, or the `fab cmd <words>` search that lists the ids when the answer has no command, and exits `1` with `ERR_USAGE`. With `--json` it is the `error` of the envelope, whose `report` still has the answer.
 - Knowledge that fails its digest check is left out of the search and reported as a warning. Knowledge that was never synced is named, with the command that syncs it.
 
 `fab eu-check` verdicts: `PASS`, `FAIL`, `PARTIAL` (exit `0`, some checks could not run) and `NOT CHECKED` (exit `1`, none ran). `coverage` counts the checks that ran. With `--strict` a check that cannot run is a failure: it does not count in `coverage`, and has `not_run: true`.

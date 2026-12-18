@@ -329,12 +329,26 @@ func readSARIF(run toolRun) (found []finding, toolErrors []string, ok bool) {
 // space around it, or the digest of the file when the finding has no line. unread
 // is true when it is not there to read. A finding that names no file, or the
 // directory itself, is about the repository.
+//
+// Without a line, a symbolic link is about where it points, not about what is
+// there: the target may be a directory, which has no content to read, and a file
+// that it points to is judged under its own name.
 func textOf(dir, name string, line int, files map[string]*string) (text string, unread bool) {
 	if name == "" || name == "." {
 		return "", line > 0
 	}
 	if line < 0 || !filepath.IsLocal(name) {
 		return "", true
+	}
+	if line == 0 {
+		path := filepath.Join(dir, name)
+		if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			target, err := os.Readlink(path)
+			if err != nil {
+				return "", true
+			}
+			return "-> " + target, false
+		}
 	}
 	content, seen := files[name]
 	if !seen {

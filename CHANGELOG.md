@@ -4,6 +4,12 @@ All notable changes to `fab-cli` are documented in this file. The versions up to
 
 ## [Unreleased]
 
+## [v1.4.3] - 2026-12-18
+
+### Fixed
+- `fab gate` counted as new, every time, a finding without a line on a symbolic link to a directory (`def0` D0-IDE-008 on `.claude -> .agents`), because a directory has no content to compare, and one on a link to a file (D0-AI-003 on `CLAUDE.md -> AGENTS.md`) whenever the file it points to changed. Such a finding is now compared by where the link points: it stays old while the link is the same, and is new when the link points elsewhere.
+- `--exec`, `--yes` or `--copy` after a question were dropped in silence: `fab` showed the command, ran nothing, said nothing, and exited `0` when it had an answer. A question still runs nothing; it now says that the option did nothing, gives the `fab cmd` line that runs or copies the command by its id (or the search that lists the ids), and exits `1` with `ERR_USAGE`, also in the `--json` envelope.
+
 ## [v1.4.2] - 2026-12-14
 
 The first steps say what to do next, and a check that did not run is not counted.

@@ -97,6 +97,41 @@ func TestAnyQuestionGetsAnAnswerOrAnHonestNo(t *testing.T) {
 	}
 }
 
+// A question never runs or copies a command. An option that would do it is not
+// dropped in silence: the card is still shown, fab says what it did not do, gives
+// the line that does it by id, and exits as a refusal.
+func TestAQuestionSaysItDoesNotRunWhatItShows(t *testing.T) {
+	withKnowledge(t)
+	cfg := t.TempDir()
+	for _, c := range []struct{ args, stdout, stderr string }{
+		{"chi usa la porta 8006 --exec", "fab cmd net.port.owner port=8006 --exec", "  try: fab cmd net.port.owner port=8006 --exec\n"},
+		{"chi usa --exec la porta 8006", "fab cmd net.port.owner port=8006 --exec", "  try: fab cmd net.port.owner port=8006 --exec\n"},
+		{"--online chi usa la porta 8006 --exec", "fab cmd net.port.owner port=8006 --exec", "so --exec did nothing"},
+		{"che mx ha example.com --exec", "fab --online cmd net.dns.records", "try: fab --online cmd net.dns.records host=example.com type=MX --exec\n"},
+		{"resize photo.jpg to 800 --yes", "media.image.resize", "so --yes did nothing"},
+		{"resize photo.jpg to 800 --exec --yes", "media.image.resize", "try: fab cmd media.image.resize in=photo.jpg pixels=800 --exec --yes\n"},
+		{"chi usa la porta 8006 --copy", "fab cmd net.port.owner port=8006 --exec", "try: fab cmd net.port.owner port=8006 --copy\n"},
+		{"certificato scaduto --exec", "certbot renew", "try: fab --online cmd net.tls.expiry host=<host> --exec\n"},
+		{"ricetta della carbonara --exec", "", "try: fab cmd ricetta della carbonara\n"},
+	} {
+		code, stdout, stderr := runCLI(append([]string{"--config", cfg}, strings.Fields(c.args)...)...)
+		said := strings.Contains(stderr, "ERR_USAGE: a question never") && strings.Contains(stderr, c.stderr)
+		if code != 1 || !strings.Contains(stdout, c.stdout) || !said {
+			t.Errorf("fab %s: exit %d\nstdout: %s\nstderr: %s", c.args, code, stdout, stderr)
+		}
+	}
+
+	var env output.Envelope
+	code, stdout, _ := runCLI("--json", "--config", cfg, "chi", "usa", "la", "porta", "8006", "--exec")
+	if err := json.Unmarshal([]byte(stdout), &env); err != nil || code != 1 || env.OK || env.Error == nil ||
+		env.Error.Code != output.ErrUsage || env.Error.Hint != "fab cmd net.port.owner port=8006 --exec" {
+		t.Fatalf("exit %d, %v: %s", code, err, stdout)
+	}
+	if rep, _ := env.Data.(map[string]any)["report"].(map[string]any); rep["answered"] != true || rep["query"] != "chi usa la porta 8006" {
+		t.Fatalf("the card is not in the envelope, or the flag is in its query: %s", stdout)
+	}
+}
+
 // Who asks how something works gets the article, without a command next to it.
 func TestAnExplanationComesWithoutACommand(t *testing.T) {
 	withKnowledge(t)

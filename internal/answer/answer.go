@@ -204,22 +204,36 @@ func CommandFor(m recipes.SearchMatch, r recipes.Recipe) (cmd string, complete b
 	if m.Network == "required" {
 		parts = []string{"fab", "--online", "cmd", m.ID}
 	}
+	values, complete := valuesFor(m, r)
+	parts = append(append(parts, values...), "--exec")
+	if m.Risk == "mut" {
+		parts = append(parts, "--yes")
+	}
+	return strings.Join(parts, " "), complete
+}
+
+// CopyCommandFor writes the fab command that copies the command of a recipe to
+// the clipboard. It runs nothing, so it needs neither the network nor --yes.
+func CopyCommandFor(m recipes.SearchMatch, r recipes.Recipe) string {
+	values, _ := valuesFor(m, r)
+	return strings.Join(append(append([]string{"fab", "cmd", m.ID}, values...), "--copy"), " ")
+}
+
+// valuesFor writes the values of a recipe as key=value, with a <placeholder> for
+// each required one that the query did not give.
+func valuesFor(m recipes.SearchMatch, r recipes.Recipe) (values []string, complete bool) {
 	complete = true
 	for _, name := range recipes.ParamNames(r) {
 		v, ok := m.Params[name]
 		switch {
 		case ok:
-			parts = append(parts, name+"="+recipes.ShellQuote(v))
+			values = append(values, name+"="+recipes.ShellQuote(v))
 		case r.Params[name].Required:
-			parts = append(parts, name+"=<"+name+">")
+			values = append(values, name+"=<"+name+">")
 			complete = false
 		}
 	}
-	parts = append(parts, "--exec")
-	if m.Risk == "mut" {
-		parts = append(parts, "--yes")
-	}
-	return strings.Join(parts, " "), complete
+	return values, complete
 }
 
 // SyncHint tells how to get the knowledge bases that are missing.
