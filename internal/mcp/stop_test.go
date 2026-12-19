@@ -34,8 +34,11 @@ func TestMCPStopsItsCallsBeforeItReturns(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The gate may take a while to reach git-infra when the whole suite runs
+	// with -race on a busy machine: 5 s was not always enough. What is
+	// judged is below, after the process started, and it does not wait.
 	pid := 0
-	for i := 0; i < 200 && pid == 0; i++ {
+	for deadline := time.Now().Add(30 * time.Second); pid == 0 && time.Now().Before(deadline); {
 		if raw, err := os.ReadFile(pidFile); err == nil {
 			pid, _ = strconv.Atoi(strings.TrimSpace(string(raw)))
 		}

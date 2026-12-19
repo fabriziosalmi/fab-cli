@@ -447,10 +447,18 @@ Examples:
   fab ship
   fab ship --check && git push`,
 	"guard": `fab guard on|off|status [--dir PATH] [--json]
+fab --online guard pr
 Stop every git push from this repository whose code has no valid fab ship receipt.
   on      Write the pre-push hook. Needs a test command registered in git-infra
   off     Remove it
   status  Is it there? Exit 0 only if it is on
+  pr      The PreToolUse hook of Claude Code on Bash: reads the tool call on stdin and stops,
+          with exit 2 and the reason, a gh pr create to a repository that is not yours or of
+          your organizations, unless: R1 at most 3 such new pull requests in 7 days; R2 at most
+          1 open where none of yours is merged; R3 the body names an open issue of the repository,
+          7 days old or opened or answered by a maintainer; R4 one line "AI disclosure: ..." and
+          no "Generated with Claude Code". gh api calls that open a pull request are stopped.
+          The rules: docs/PR_GUARD.md
 One hook covers all the work trees of the repository, and a receipt taken in one of them is good in the others.
 Every branch and tag counts, deletions do not. Only the last commit of each is judged, not the ones before it.
 A hook that fab did not write is never changed.
