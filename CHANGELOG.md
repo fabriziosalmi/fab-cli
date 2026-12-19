@@ -4,6 +4,13 @@ All notable changes to `fab-cli` are documented in this file. The versions up to
 
 ## [Unreleased]
 
+## [v1.4.7] - 2026-12-19
+
+### Fixed
+- `fab guard pr` sees a pull request opened inside a command substitution, as in `url=$(gh pr create ...)` or backquotes: before, such a command was let through without being judged.
+- `fab guard pr` reads a `for NAME in WORD...` loop turn by turn: a `gh api` POST whose path uses the loop variable, such as a CVE request for each security advisory, is no longer taken for a pull request, and a loop that opens two pull requests is counted as two. A pull request inside a loop whose turns cannot be counted is stopped.
+- When `fab guard pr` cannot read a call, it says why, instead of reporting that the command opens more than one pull request.
+
 ## [v1.4.6] - 2026-12-19
 
 ### Fixed

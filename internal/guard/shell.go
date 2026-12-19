@@ -10,13 +10,24 @@ import (
 // that separate commands, redirections and here-documents. What a word gets
 // from an expansion it cannot know (a variable, a command) is marked dynamic,
 // so that the caller can refuse to judge it. The one expansion it does read is
-// the form agents use to pass a long text: "$(cat <<'EOF' ... EOF)".
+// the form agents use to pass a long text: "$(cat <<'EOF' ... EOF)". The
+// commands of a command substitution, $(...) or `...`, run too: they are
+// listed before the command whose word holds them.
 
 // word is a shell word after quote removal.
 type word struct {
 	text    string
 	dynamic bool // part of it comes from an expansion that is not known here
 	quoted  bool // some of it was quoted or escaped
+	// refs are the plain $NAME and ${NAME} of a dynamic word, at the place of
+	// text where their value goes; opaque is set by every other expansion.
+	refs   []ref
+	opaque bool
+}
+
+type ref struct {
+	at   int
+	name string
 }
 
 // simpleCmd is one command of a list, with its here-documents.
@@ -37,7 +48,8 @@ var errUnreadable = errors.New("the command cannot be read: an unclosed quote, p
 type shellParser struct {
 	s       string
 	i       int
-	pending []*heredoc // here-documents whose body starts at the next newline
+	pending []*heredoc  // here-documents whose body starts at the next newline
+	subs    []simpleCmd // commands of the substitutions of the command being read
 }
 
 // parseShell splits a command line into its simple commands. Commands inside a
@@ -54,6 +66,15 @@ func parseShell(src string) ([]simpleCmd, error) {
 	if len(p.pending) > 0 { // the body never started; read it from what is left
 		p.readHeredocs()
 	}
+	// The body of an unquoted here-document is expanded: a substitution in it
+	// runs, and it is not read here.
+	for _, c := range cmds {
+		for _, h := range c.heredocs {
+			if !h.quoted && (strings.Contains(h.body, "$(") || strings.Contains(h.body, "`")) {
+				return nil, errUnreadable
+			}
+		}
+	}
 	return cmds, nil
 }
 
@@ -64,6 +85,8 @@ func (p *shellParser) list(inSubst bool) ([]simpleCmd, error) {
 	cur := simpleCmd{}
 	depth := 0 // parentheses opened inside this list
 	flush := func() {
+		out = append(out, p.subs...)
+		p.subs = nil
 		if len(cur.words) > 0 || len(cur.heredocs) > 0 {
 			out = append(out, cur)
 		}
@@ -262,7 +285,7 @@ func (p *shellParser) word() (word, error) {
 			if err := p.backquote(); err != nil {
 				return w, err
 			}
-			w.dynamic = true
+			w.dynamic, w.opaque = true, true
 		default:
 			b.WriteByte(c)
 			p.i++
@@ -298,7 +321,7 @@ func (p *shellParser) doubleQuoted(b *strings.Builder, w *word) error {
 			if err := p.backquote(); err != nil {
 				return err
 			}
-			w.dynamic = true
+			w.dynamic, w.opaque = true, true
 		default:
 			b.WriteByte(c)
 			p.i++
@@ -343,10 +366,13 @@ func (p *shellParser) dollar(b *strings.Builder, w *word) error {
 			return errUnreadable
 		}
 		p.i += 1 + end + 2
-		w.dynamic = true
+		w.dynamic, w.opaque = true, true
 	case strings.HasPrefix(rest, "("):
 		p.i += 2
+		outer := p.subs
+		p.subs = nil
 		inner, err := p.list(true)
+		p.subs = outer
 		if err != nil {
 			return err
 		}
@@ -355,20 +381,34 @@ func (p *shellParser) dollar(b *strings.Builder, w *word) error {
 			b.WriteString(text)
 			return nil
 		}
-		w.dynamic = true
+		p.subs = append(p.subs, inner...)
+		w.dynamic, w.opaque = true, true
 	case strings.HasPrefix(rest, "{"):
 		end := strings.IndexByte(rest, '}')
 		if end < 0 {
 			return errUnreadable
 		}
+		inner := rest[1:end]
+		if strings.Contains(inner, "$(") || strings.Contains(inner, "`") { // ${X:-$(cmd)}
+			return errUnreadable
+		}
 		p.i += 1 + end + 1
 		w.dynamic = true
+		if isName(inner) {
+			w.refs = append(w.refs, ref{at: b.Len(), name: inner})
+		} else {
+			w.opaque = true
+		}
 	case rest != "" && (isNameByte(rest[0]) || strings.IndexByte("@*#?$!-0123456789", rest[0]) >= 0):
 		p.i += 2
+		start := p.i - 1
 		if isNameByte(rest[0]) && !isDigit(rest[0]) {
 			for p.i < len(p.s) && isNameByte(p.s[p.i]) {
 				p.i++
 			}
+			w.refs = append(w.refs, ref{at: b.Len(), name: p.s[start:p.i]})
+		} else {
+			w.opaque = true
 		}
 		w.dynamic = true
 	default: // a "$" that starts nothing is itself
@@ -378,12 +418,21 @@ func (p *shellParser) dollar(b *strings.Builder, w *word) error {
 	return nil
 }
 
+// backquote reads `...`, whose commands run like those of $(...).
 func (p *shellParser) backquote() error {
 	end := strings.IndexByte(p.s[p.i+1:], '`')
 	if end < 0 {
 		return errUnreadable
 	}
+	body := p.s[p.i+1 : p.i+1+end]
 	p.i += end + 2
+	// Inside backquotes a backslash quotes only $, ` and itself.
+	body = strings.NewReplacer("\\\\", "\\", "\\$", "$", "\\`", "`").Replace(body)
+	inner, err := parseShell(body)
+	if err != nil {
+		return err
+	}
+	p.subs = append(p.subs, inner...)
 	return nil
 }
 

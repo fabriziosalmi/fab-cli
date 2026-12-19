@@ -44,10 +44,13 @@ A `gh pr create` passes only when fab can read its target and its body. It is st
 - `--repo` or `GH_REPO` comes from an expansion, or the command runs in a directory set by one;
 - a flag is not one of those of `gh pr create` 2.105;
 - one command opens more than one pull request;
+- it runs in a loop whose turns fab cannot count: a `while` or `until`, or a `for` whose list is not written out as plain words, or whose variable changes in the body. A `for NAME in WORD...` is read turn by turn, with `$NAME` set to each word;
 - the command cannot be read (an unclosed quote), and it may open a pull request;
 - GitHub cannot be asked: `gh` is missing, logged out, offline, rate limited. The hook gives up after 45 seconds.
 
-`gh api` calls that create a pull request, a `POST` to `.../pulls` or the GraphQL mutation `createPullRequest`, are always stopped, on any repository: use `gh pr create`.
+`gh api` calls that create a pull request, a `POST` to `.../pulls` or the GraphQL mutation `createPullRequest`, are always stopped, on any repository: use `gh pr create`. So is a `POST` whose path fab cannot read, because a variable in it could lead to `.../pulls`: write the path out, or use a `for` loop over written words.
+
+The commands inside a command substitution, `$(...)` or backquotes, are judged like the others: `url=$(gh pr create ...)` is a pull request. A substitution that fab cannot read, in an unquoted here-document or in `${X:-...}`, stops the command when it may open a pull request.
 
 Every other command passes at once, without the network. On this Mac a command that is not a `gh` call costs about 11 ms, the time `fab` takes to start.
 

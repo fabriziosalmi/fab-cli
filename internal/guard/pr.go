@@ -95,8 +95,14 @@ func (f finder) find(command, dir string, env map[string]string, depth int) ([]P
 	if err != nil {
 		return nil, err
 	}
+	var steps []step
+	if err := unroll(cmds, nil, false, &steps); err != nil {
+		return nil, err
+	}
 	var out []PRCall
-	for _, c := range cmds {
+	for _, st := range steps {
+		c := st.cmd
+		found := len(out)
 		words := c.words
 		vars := map[string]string{}
 		for k, v := range env {
@@ -159,8 +165,165 @@ func (f finder) find(command, dir string, env map[string]string, depth int) ([]P
 				out = append(out, call)
 			}
 		}
+		if st.looped {
+			for i := found; i < len(out); i++ {
+				out[i].Unjudgeable = append(out[i].Unjudgeable,
+					"it runs in a loop whose turns fab cannot count: write the loop as for NAME in WORDS..., or open the pull request outside it")
+			}
+		}
 	}
 	return out, nil
+}
+
+// A step is a command as it runs: the loops whose words are written are
+// unrolled, their variable put in each turn; looped marks a command inside a
+// loop whose turns are not known.
+type step struct {
+	cmd    simpleCmd
+	looped bool
+}
+
+// maxSteps bounds an unrolled command line.
+const maxSteps = 256
+
+var loopKeywords = map[string]bool{"for": true, "while": true, "until": true, "select": true}
+
+// leading are the reserved words that may come before a loop in a command.
+var leading = map[string]bool{"{": true, "!": true, "then": true, "else": true, "elif": true, "do": true}
+
+func plain(w word) bool { return !w.dynamic && !w.quoted }
+
+// loopStart returns the keyword that opens a loop in c, and the words after it.
+func loopStart(c simpleCmd) (string, []word) {
+	words := c.words
+	for len(words) > 0 && plain(words[0]) && leading[words[0].text] {
+		words = words[1:]
+	}
+	if len(words) > 0 && plain(words[0]) && loopKeywords[words[0].text] {
+		return words[0].text, words[1:]
+	}
+	return "", nil
+}
+
+func isDone(c simpleCmd) bool {
+	return len(c.words) > 0 && plain(c.words[0]) && c.words[0].text == "done"
+}
+
+// forList reads "NAME in WORD..." when every word is one known value: no
+// expansion, no space, no pattern.
+func forList(rest []word) (string, []string, bool) {
+	if len(rest) < 3 || !plain(rest[0]) || !isName(rest[0].text) || !plain(rest[1]) || rest[1].text != "in" {
+		return "", nil, false
+	}
+	var values []string
+	for _, w := range rest[2:] {
+		if w.dynamic || w.text == "" || strings.ContainsAny(w.text, " \t\n*?[{~") {
+			return "", nil, false
+		}
+		values = append(values, w.text)
+	}
+	return rest[0].text, values, true
+}
+
+// clobbers tells whether a command of body may change the variable name: an
+// assignment, or the bare name as a word (read, unset, export, another for).
+func clobbers(body []simpleCmd, name string) bool {
+	for _, c := range body {
+		for _, w := range c.words {
+			if w.text == name || strings.HasPrefix(w.text, name+"=") || strings.HasPrefix(w.text, name+"+=") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func unroll(cmds []simpleCmd, bind map[string]string, looped bool, out *[]step) error {
+	for i := 0; i < len(cmds); i++ {
+		kw, rest := loopStart(cmds[i])
+		if kw == "" {
+			if len(*out) >= maxSteps {
+				return errUnreadable
+			}
+			*out = append(*out, step{cmd: bound(cmds[i], bind), looped: looped})
+			continue
+		}
+		j, depth := i+1, 1
+		for ; j < len(cmds); j++ {
+			if k, _ := loopStart(cmds[j]); k != "" {
+				depth++
+			} else if isDone(cmds[j]) {
+				depth--
+				if depth == 0 {
+					break
+				}
+			}
+		}
+		end := j
+		if end > len(cmds) {
+			end = len(cmds)
+		}
+		body := cmds[i+1 : end]
+		name, values, ok := "", []string(nil), false
+		if kw == "for" {
+			name, values, ok = forList(rest)
+		}
+		if ok && !clobbers(body, name) {
+			for _, v := range values {
+				b := map[string]string{name: v}
+				for k, x := range bind {
+					if k != name {
+						b[k] = x
+					}
+				}
+				if err := unroll(body, b, looped, out); err != nil {
+					return err
+				}
+			}
+		} else {
+			if kw != "for" { // the condition of while and until runs at every turn
+				*out = append(*out, step{cmd: bound(cmds[i], bind), looped: true})
+			}
+			if err := unroll(body, bind, true, out); err != nil {
+				return err
+			}
+		}
+		i = j
+	}
+	return nil
+}
+
+// bound puts the values of bind in the words of c whose only expansions are
+// those variables.
+func bound(c simpleCmd, bind map[string]string) simpleCmd {
+	if len(bind) == 0 {
+		return c
+	}
+	words := make([]word, len(c.words))
+	for i, w := range c.words {
+		words[i] = w
+		if !w.dynamic || w.opaque || len(w.refs) == 0 {
+			continue
+		}
+		known := true
+		for _, r := range w.refs {
+			_, ok := bind[r.name]
+			known = known && ok
+		}
+		if !known {
+			continue
+		}
+		var b strings.Builder
+		last := 0
+		for _, r := range w.refs {
+			b.WriteString(w.text[last:r.at])
+			b.WriteString(bind[r.name])
+			last = r.at
+		}
+		b.WriteString(w.text[last:])
+		words[i] = word{text: b.String(), quoted: w.quoted}
+	}
+	return simpleCmd{words: words, heredocs: c.heredocs}
 }
 
 func (f finder) cd(dir string, args []word) string {
@@ -227,7 +390,7 @@ func ghCall(args []word, dir string, vars map[string]string, dynamicRepo bool) (
 	}
 	if len(pos) >= 1 && pos[0] == "api" {
 		if apiOpensPR(args) {
-			return PRCall{Dir: dir, Unjudgeable: []string{"gh api can open a pull request that fab guard cannot judge: use gh pr create"}}, true
+			return PRCall{Dir: dir, Unjudgeable: []string{"gh api may open a pull request here (a POST to /pulls, a createPullRequest mutation, or a path or field fab cannot read): write the path out, or use gh pr create"}}, true
 		}
 		return PRCall{}, false
 	}

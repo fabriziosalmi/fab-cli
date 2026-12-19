@@ -78,6 +78,8 @@ func TestGuardPRLetsOtherCommandsThrough(t *testing.T) {
 		hookInput(t, "Bash", "gh pr list"),
 		hookInput(t, "Read", "gh pr create --web"),
 		"not json at all",
+		// A CVE request for two advisories: POSTs that open no pull request.
+		hookInput(t, "Bash", "gh secret delete T\nfor g in GHSA-a GHSA-b; do\n  gh api -X POST repos/o/r/security-advisories/$g/cve -i\n  gh api -X POST repos/o/r/security-advisories/$g/cve\ndone"),
 	} {
 		if code, msg := runGuardPR(t, true, in); code != 0 || msg != "" {
 			t.Errorf("%s: exit %d, %q", in, code, msg)
@@ -88,11 +90,14 @@ func TestGuardPRLetsOtherCommandsThrough(t *testing.T) {
 func TestGuardPRStopsWhatItCannotJudge(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	for in, want := range map[string]string{
-		hookInput(t, "Bash", "gh pr create --repo other/proj --web"):               "--web",
-		hookInput(t, "Bash", "gh api repos/other/proj/pulls -f title=x"):           "gh api can open a pull request",
-		hookInput(t, "Bash", `gh pr create -R o/r -b "unclosed`):                   "cannot be read",
-		`{"tool_name": "Bash", "tool_input": {"command": "gh pr create`:            "cannot read the hook input",
-		hookInput(t, "Bash", "gh pr create -R a/b -b x; gh pr create -R c/d -b y"): "more than one pull request",
+		hookInput(t, "Bash", "gh pr create --repo other/proj --web"):                             "--web",
+		hookInput(t, "Bash", "gh api repos/other/proj/pulls -f title=x"):                         "gh api may open a pull request",
+		hookInput(t, "Bash", `gh pr create -R o/r -b "unclosed`):                                 "cannot be read",
+		`{"tool_name": "Bash", "tool_input": {"command": "gh pr create`:                          "cannot read the hook input",
+		hookInput(t, "Bash", "gh pr create -R a/b -b x; gh pr create -R c/d -b y"):               "more than one pull request",
+		hookInput(t, "Bash", "for r in a/b c/d; do gh pr create -R $r -b x; done"):               "more than one pull request",
+		hookInput(t, "Bash", "gh api -X POST repos/o/r/$A/cve; gh api -X POST repos/o/r/$B/cve"): "write the path out",
+		hookInput(t, "Bash", "url=$(gh pr create -R other/proj --web)"):                          "--web",
 	} {
 		code, msg := runGuardPR(t, true, in)
 		if code != 2 || !strings.Contains(msg, want) || !strings.HasPrefix(msg, "fab guard: pull request stopped") {
