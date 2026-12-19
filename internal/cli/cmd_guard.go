@@ -184,11 +184,23 @@ func guardPR(ctx context.Context, streams IO, mode posture.Mode) int {
 	if len(calls) == 0 {
 		return 0
 	}
+	// What cannot be judged is said first: a call fab cannot read is only
+	// counted as one that may open a pull request.
+	var unjudgeable []string
+	seen := map[string]bool{}
+	for _, c := range calls {
+		for _, u := range c.Unjudgeable {
+			if !seen[u] {
+				seen[u] = true
+				unjudgeable = append(unjudgeable, u)
+			}
+		}
+	}
+	if len(unjudgeable) > 0 {
+		return stop(unjudgeable...)
+	}
 	if len(calls) > 1 {
 		return stop("one command opens more than one pull request: open them one at a time")
-	}
-	if len(calls[0].Unjudgeable) > 0 {
-		return stop(calls[0].Unjudgeable...)
 	}
 	if mode != posture.Online {
 		return stop("judging a pull request needs GitHub: the hook must run as 'fab --online guard pr'")

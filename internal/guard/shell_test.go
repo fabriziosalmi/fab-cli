@@ -136,3 +136,64 @@ func TestMayOpenPR(t *testing.T) {
 		}
 	}
 }
+
+// A loop whose words are written runs its body once per word; a command
+// substitution runs its commands. Both are judged as they run.
+func TestFindPRCallsLoopsAndSubstitutions(t *testing.T) {
+	cases := []struct {
+		name        string
+		command     string
+		calls       int  // calls found
+		unjudgeable int  // of them, the ones that cannot be judged
+		err         bool // the command cannot be read
+	}{
+		{name: "advisory CVE requests in a loop",
+			command: "for g in GHSA-f9r4-qv25-6rw7 GHSA-jcmq-8r4v-75px; do\n  gh api -X POST repos/o/r/security-advisories/$g/cve -i\n  gh api -X POST repos/o/r/security-advisories/$g/cve\ndone"},
+		{name: "loop on one line", command: "for g in a b; do gh api -X POST repos/o/r/${g}/cve; done"},
+		{name: "two api calls with an unknown variable", command: "gh api -X POST repos/o/r/x/$G/cve; gh api -X POST repos/o/r/y/$G/cve", calls: 2, unjudgeable: 2},
+		{name: "loop over repositories", command: "for r in a/b c/d; do gh pr create -R $r -b x; done", calls: 2},
+		{name: "loop that does not use its variable", command: "for g in a b; do gh pr create -R o/r -b x; done", calls: 2},
+		{name: "loop that reaches pulls", command: "for g in pulls x; do gh api -X POST repos/o/r/$g; done", calls: 1, unjudgeable: 1},
+		{name: "nested loops", command: "for a in 1 2; do for b in x y; do gh pr create -R o/$a$b -b x; done; done", calls: 4},
+		{name: "loop after", command: "for g in a b; do echo $g; done; gh pr create -R o/r -b x", calls: 1},
+		{name: "while loop", command: "while true; do gh pr create -R o/r -b x; done", calls: 1, unjudgeable: 1},
+		{name: "loop over a pattern", command: "for f in *.md; do gh pr create -R o/r -F /w/$f; done", calls: 1, unjudgeable: 1},
+		{name: "loop over a substitution", command: "for r in $(cat repos); do gh pr create -R $r -b x; done", calls: 1, unjudgeable: 1},
+		{name: "loop variable changed in the body", command: "for g in a b; do g=pulls; gh api -X POST repos/o/r/$g; done", calls: 1, unjudgeable: 1},
+		{name: "substitution", command: "url=$(gh pr create -R o/r -b x)", calls: 1},
+		{name: "substitution in quotes", command: `echo "$(gh pr create -R o/r -b x)"`, calls: 1},
+		{name: "nested substitution", command: "x=$(echo $(gh pr create -R o/r -b x))", calls: 1},
+		{name: "backquotes", command: "echo `gh pr create -R o/r -b x`", calls: 1},
+		{name: "substitution in a redirection", command: "echo hi > $(gh pr create -R o/r -b x)", calls: 1},
+		{name: "substitution in a here-document", command: "cat <<EOF\n$(gh pr create -R o/r -b x)\nEOF", err: true},
+		{name: "substitution in a default value", command: "echo ${X:-$(gh pr create -R o/r -b x)}", err: true},
+		{name: "quoted here-document", command: "cat <<'EOF'\n$(gh pr create -R o/r -b x)\nEOF"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := FindPRCalls(tc.command, "/w", "/h", nil)
+			if tc.err {
+				if err == nil {
+					t.Fatalf("want an error, got %+v", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("error: %v", err)
+			}
+			n := 0
+			for _, c := range got {
+				if len(c.Unjudgeable) > 0 {
+					n++
+				}
+			}
+			if len(got) != tc.calls || n != tc.unjudgeable {
+				t.Fatalf("got %d calls, %d that cannot be judged, want %d and %d: %+v", len(got), n, tc.calls, tc.unjudgeable, got)
+			}
+		})
+	}
+	got, _ := FindPRCalls("for r in a/b c/d; do gh pr create -R $r -b x; done", "/w", "/h", nil)
+	if len(got) != 2 || got[0].Repo != "a/b" || got[1].Repo != "c/d" {
+		t.Fatalf("the loop does not put its values: %+v", got)
+	}
+}
