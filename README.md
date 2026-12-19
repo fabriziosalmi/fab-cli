@@ -89,6 +89,7 @@ A remote sync is protected by TLS only: there is no signature of the publisher.
 | `fab ship` | offline | Runs the test command that `git-infra` has for this repository, then the gate, and leaves a receipt |
 | `fab ship --check` | offline | Is that receipt still valid for the code as it is now? Runs nothing; exit `0` only if it is (`--commit HEAD` in a push hook) |
 | `fab guard on\|off\|status` | offline | Stop every `git push` from this repository whose code has no valid `fab ship` receipt, through a pre-push hook. It stops who forgets: `git push --no-verify` skips it, and a merge done on the forge never meets it |
+| `fab --online guard pr` | `--online` | A `PreToolUse` hook of Claude Code that stops a `gh pr create` to somebody else's repository unless it follows the rules of [PR_GUARD.md](docs/PR_GUARD.md): at most 3 in 7 days, 1 open where none is merged, a linked issue that is 7 days old or answered by a maintainer, an `AI disclosure:` line and no Claude Code footer |
 | `fab today` | offline / `--online` | Where all your repositories stand: waiting for you, blocked, under way, done (`--since 3d`, `--all`, `--dir`). With `--online`, also the open pull requests, read through `gh` and `glab` |
 | `fab eu-check <host>` | `--online` | Privacy, security headers and TLS of a site, through `scanprivacy`, `agssh` and `certmate` |
 | `fab ctx <subcmd>` | offline | Manage shared environment profiles (`list`, `current`, `use`, `unset`, `show`, `set`); rejects secret-like keys in plaintext `--env` |

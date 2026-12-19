@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
+	"time"
 
 	"github.com/fabriziosalmi/fab-cli/internal/guard"
 	"github.com/fabriziosalmi/fab-cli/internal/output"
@@ -32,6 +34,12 @@ func cmdGuard(ctx context.Context, streams IO, opts Options, mode posture.Mode, 
 	action, dir := args[0], "."
 	if action == "push" { // what the hook runs; git adds the name and the URL of the remote
 		return guardPush(ctx, streams, mode)
+	}
+	if action == "pr" { // what the PreToolUse hook of Claude Code runs
+		if len(args) > 1 {
+			return fail(output.ErrUsage, unknownArg(args[1], "guard"), "fab guard --help")
+		}
+		return guardPR(ctx, streams, mode)
 	}
 	if action != "on" && action != "off" && action != "status" {
 		return fail(output.ErrUsage, unknownArg(action, "guard"), "fab guard --help")
@@ -135,4 +143,75 @@ func guardPush(ctx context.Context, streams IO, mode posture.Mode) int {
 		return 0
 	}
 	return stop("the code was not tested as it is\n%s\n  next: commit, run 'fab ship', push again", strings.Join(untested, "\n"))
+}
+
+// prDeadline is how long guardPR may ask GitHub. It stays below the timeout of
+// the hook, so that fab says no before Claude Code gives up on it.
+const prDeadline = 45 * time.Second
+
+// guardPR is the PreToolUse hook of Claude Code on Bash. It reads the tool
+// call on stdin and stops, with exit 2 and the reason on stderr, a command that
+// opens a pull request on somebody else's repository and breaks a rule of
+// docs/PR_GUARD.md. Every other command passes at once, without the network.
+func guardPR(ctx context.Context, streams IO, mode posture.Mode) int {
+	stop := func(lines ...string) int {
+		fmt.Fprintf(streams.Stderr, "fab guard: pull request stopped\n  %s\n  rules: fab guard --help, docs/PR_GUARD.md in fab-cli\n", strings.Join(lines, "\n  "))
+		return 2
+	}
+	raw, err := io.ReadAll(io.LimitReader(streams.Stdin, 8<<20))
+	if err != nil {
+		return stop("cannot read the tool call: " + err.Error())
+	}
+	in, err := guard.ParseHookInput(raw)
+	if err != nil {
+		if guard.MayOpenPR(string(raw)) {
+			return stop(err.Error())
+		}
+		return 0
+	}
+	if in.ToolName != "Bash" {
+		return 0
+	}
+	home, _ := os.UserHomeDir()
+	env := map[string]string{}
+	if v := os.Getenv("GH_REPO"); v != "" {
+		env["GH_REPO"] = v
+	}
+	calls, err := guard.FindPRCalls(in.ToolInput.Command, in.Cwd, home, env)
+	if err != nil {
+		return stop(err.Error())
+	}
+	if len(calls) == 0 {
+		return 0
+	}
+	if len(calls) > 1 {
+		return stop("one command opens more than one pull request: open them one at a time")
+	}
+	if len(calls[0].Unjudgeable) > 0 {
+		return stop(calls[0].Unjudgeable...)
+	}
+	if mode != posture.Online {
+		return stop("judging a pull request needs GitHub: the hook must run as 'fab --online guard pr'")
+	}
+	path, err := guard.DefaultLedgerPath()
+	if err != nil {
+		return stop("cannot place the ledger: " + err.Error())
+	}
+	ledger := guard.FileLedger{Path: path}
+	ctx, cancel := context.WithTimeout(ctx, prDeadline)
+	defer cancel()
+	now := time.Now()
+	v := guard.Judge(ctx, calls[0], guard.GH{}, ledger, now)
+	if len(v.Problems) > 0 {
+		if v.Repo != "" {
+			return stop(append([]string{"to " + v.Repo + ":"}, v.Problems...)...)
+		}
+		return stop(v.Problems...)
+	}
+	if !v.Own {
+		if err := ledger.Add(guard.LedgerEntry{Time: now.UTC(), Repo: v.Repo}); err != nil {
+			return stop("cannot write the ledger, which the next check needs: " + err.Error())
+		}
+	}
+	return 0
 }

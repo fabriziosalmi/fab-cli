@@ -4,6 +4,16 @@ All notable changes to `fab-cli` are documented in this file. The versions up to
 
 ## [Unreleased]
 
+## [v1.4.6] - 2026-12-19
+
+### Fixed
+- `fab guard pr` counts a link to an issue only when github.com is its own host, with no user and no port, and the link starts the word: an issue address inside another address, such as a redirect or a query, no longer counts as a reference (CodeQL `go/regex/missing-regexp-anchor`).
+
+## [v1.4.5] - 2026-12-19
+
+### Added
+- `fab guard pr`, a `PreToolUse` hook of Claude Code on Bash: a `gh pr create` to a repository that is not yours or of your organizations is stopped, with the reasons, unless there were fewer than 3 such new pull requests in the last 7 days, the repository has none of yours open or one of yours merged, the body names an open issue of the repository that is 7 days old or was opened or answered by a maintainer, and the body has one `AI disclosure:` line and no `Generated with Claude Code` footer. What fab cannot read, or cannot ask GitHub, is stopped; `gh api` calls that open a pull request are stopped. A ledger of what it let through covers the delay of the GitHub search. The rules and the install are in `docs/PR_GUARD.md`.
+
 ## [v1.4.4] - 2026-12-18
 
 ### Security
