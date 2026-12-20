@@ -4,6 +4,15 @@ All notable changes to `fab-cli` are documented in this file. The versions up to
 
 ## [Unreleased]
 
+## [v1.4.8] - 2026-12-20
+
+### Fixed
+- `fab guard pr` lets through a pull request to your own repository whose body it cannot read, such as `gh pr create --fill`: the rules that need the body apply only to somebody else's repository. Before, such a call was stopped on any repository.
+- docs/PR_GUARD.md gives the measured cost of a command that is not a `gh` call: about 5 ms, not 11 ms.
+
+### Security
+- Build fab with Go 1.26.12, 1.27.5 or later. govulncheck finds GO-2026-7049, GO-2026-7051, GO-2026-7052 (`net/http`) and GO-2026-7038 (`encoding/json`) reachable from fab built with Go 1.27.4, and older 1.26 releases are in the affected range of the first three. With Go 1.27.5 it finds no vulnerability. The README says which Go releases to use, and the project's own builds use Go 1.26.12.
+
 ## [v1.4.7] - 2026-12-19
 
 ### Fixed

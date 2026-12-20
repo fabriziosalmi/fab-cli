@@ -16,7 +16,7 @@ fab 10.0.0.0/24                    # a value: port, CIDR, cron expression
 
 ## Install
 
-It needs Go 1.25 or later.
+It needs Go 1.25 or later. Build it with a Go release that still gets security fixes, 1.26.12 or 1.27.5 and later: `net/http` and `encoding/json` in older releases have known vulnerabilities that fab reaches.
 
 ```sh
 git clone https://github.com/fabriziosalmi/fab-cli.git
