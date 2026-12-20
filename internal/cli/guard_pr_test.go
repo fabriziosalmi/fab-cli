@@ -90,17 +90,42 @@ func TestGuardPRLetsOtherCommandsThrough(t *testing.T) {
 func TestGuardPRStopsWhatItCannotJudge(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	for in, want := range map[string]string{
-		hookInput(t, "Bash", "gh pr create --repo other/proj --web"):                             "--web",
 		hookInput(t, "Bash", "gh api repos/other/proj/pulls -f title=x"):                         "gh api may open a pull request",
 		hookInput(t, "Bash", `gh pr create -R o/r -b "unclosed`):                                 "cannot be read",
 		`{"tool_name": "Bash", "tool_input": {"command": "gh pr create`:                          "cannot read the hook input",
 		hookInput(t, "Bash", "gh pr create -R a/b -b x; gh pr create -R c/d -b y"):               "more than one pull request",
 		hookInput(t, "Bash", "for r in a/b c/d; do gh pr create -R $r -b x; done"):               "more than one pull request",
 		hookInput(t, "Bash", "gh api -X POST repos/o/r/$A/cve; gh api -X POST repos/o/r/$B/cve"): "write the path out",
-		hookInput(t, "Bash", "url=$(gh pr create -R other/proj --web)"):                          "--web",
 	} {
 		code, msg := runGuardPR(t, true, in)
 		if code != 2 || !strings.Contains(msg, want) || !strings.HasPrefix(msg, "fab guard: pull request stopped") {
+			t.Errorf("%s: exit %d, %q, want %q", in, code, msg, want)
+		}
+	}
+}
+
+// A body that fab cannot read stops a pull request to somebody else's
+// repository, where the rules need it, and not one to your own.
+func TestGuardPRBodyUnreadStopsOnlyOnOthersRepositories(t *testing.T) {
+	setupFakeGH(t, 0)
+	for in, want := range map[string]string{
+		hookInput(t, "Bash", "gh pr create --repo other/proj --web"):             "--web writes a body",
+		hookInput(t, "Bash", "url=$(gh pr create -R other/proj --web)"):          "--web writes a body",
+		hookInput(t, "Bash", "gh pr create -R other/proj --fill"):                "no --body or --body-file",
+		hookInput(t, "Bash", "gh pr create -R other/proj --template t.md"):       "--template gives a body",
+		hookInput(t, "Bash", "gh pr create -R fab/tool --fill"):                  "",
+		hookInput(t, "Bash", "gh pr create -R fab-org/tool --web"):               "",
+		hookInput(t, "Bash", "gh pr create -R fab/tool --body-file - <b.md"):     "",
+		hookInput(t, "Bash", "gh pr create -R fab/tool --title t --body \"$B\""): "",
+	} {
+		code, msg := runGuardPR(t, true, in)
+		if want == "" {
+			if code != 0 {
+				t.Errorf("%s: exit %d, %q, want it to pass", in, code, msg)
+			}
+			continue
+		}
+		if code != 2 || !strings.Contains(msg, want) || !strings.Contains(msg, "to other/proj") {
 			t.Errorf("%s: exit %d, %q, want %q", in, code, msg, want)
 		}
 	}

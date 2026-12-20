@@ -58,10 +58,16 @@ type PRCall struct {
 	Body     string
 	BodyFile string // --body-file, resolved against Dir when it is relative
 	HasBody  bool   // --body was given
-	// Unjudgeable lists why fab cannot judge the call: a body it cannot read,
-	// a flag it does not know. Such a call is stopped.
+	// Unjudgeable lists why fab cannot judge the call: a flag it does not
+	// know, a target it cannot read. Such a call is stopped.
 	Unjudgeable []string
+	// BodyUnread lists why fab cannot read the body. The rules need the body
+	// only on somebody else's repository, so such a call is stopped only there.
+	BodyUnread []string
 }
+
+// Unreadable tells whether fab cannot read some part of the call.
+func (c PRCall) Unreadable() bool { return len(c.Unjudgeable)+len(c.BodyUnread) > 0 }
 
 // FindPRCalls returns the gh commands of a command line that open a pull
 // request. A command line that cannot be read is an error only when it may
@@ -402,6 +408,7 @@ func ghCall(args []word, dir string, vars map[string]string, dynamicRepo bool) (
 		call.Unjudgeable = append(call.Unjudgeable, "GH_REPO comes from an expansion: write the repository")
 	}
 	stop := func(format string, a ...any) { call.Unjudgeable = append(call.Unjudgeable, fmt.Sprintf(format, a...)) }
+	unread := func(format string, a ...any) { call.BodyUnread = append(call.BodyUnread, fmt.Sprintf(format, a...)) }
 	seen := 0 // "pr" and "create"
 	set := map[string]word{}
 	bools := map[string]bool{}
@@ -470,12 +477,12 @@ func ghCall(args []word, dir string, vars map[string]string, dynamicRepo bool) (
 	}
 	for _, name := range []string{"web", "editor", "fill", "fill-first", "fill-verbose"} {
 		if bools[name] {
-			stop("--%s writes a body that fab cannot read: pass --body or --body-file", name)
+			unread("--%s writes a body that fab cannot read: pass --body or --body-file", name)
 		}
 	}
 	for _, name := range []string{"template", "recover"} {
 		if _, ok := set[name]; ok {
-			stop("--%s gives a body that fab cannot read: pass --body or --body-file", name)
+			unread("--%s gives a body that fab cannot read: pass --body or --body-file", name)
 		}
 	}
 	if r, ok := set["repo"]; ok {
@@ -490,23 +497,23 @@ func ghCall(args []word, dir string, vars map[string]string, dynamicRepo bool) (
 	case hasBody && hasFile:
 		stop("both --body and --body-file: pass one")
 	case hasBody && body.dynamic:
-		stop("the body comes from an expansion that fab cannot read: pass a plain --body, \"$(cat <<'EOF' ... EOF)\" or --body-file")
+		unread("the body comes from an expansion that fab cannot read: pass a plain --body, \"$(cat <<'EOF' ... EOF)\" or --body-file")
 	case hasBody:
 		call.Body, call.HasBody = body.text, true
 	case hasFile && (file.dynamic || file.text == "-"):
-		stop("the body file is not a path that fab can read: write the body to a file and pass its path")
+		unread("the body file is not a path that fab can read: write the body to a file and pass its path")
 	case hasFile:
 		path := file.text
 		if !filepath.IsAbs(path) {
 			if dir == "" {
-				stop("--body-file %s is relative to a directory fab does not know: pass an absolute path", path)
+				unread("--body-file %s is relative to a directory fab does not know: pass an absolute path", path)
 				break
 			}
 			path = filepath.Join(dir, path)
 		}
 		call.BodyFile = path
 	default:
-		stop("no --body or --body-file: fab cannot read the body")
+		unread("no --body or --body-file: fab cannot read the body")
 	}
 	return call, true
 }
@@ -667,6 +674,9 @@ func Judge(ctx context.Context, call PRCall, forge Forge, ledger Ledger, now tim
 	}
 	if isOwn(repo) {
 		return Verdict{Repo: repo, Own: true}
+	}
+	if len(call.BodyUnread) > 0 {
+		return Verdict{Repo: repo, Problems: call.BodyUnread}
 	}
 	v := Verdict{Repo: repo}
 	body := call.Body

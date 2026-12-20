@@ -73,7 +73,7 @@ func TestFindPRCalls(t *testing.T) {
 				t.Fatalf("error: %v", err)
 			}
 			if tc.blocked {
-				if len(got) != 1 || len(got[0].Unjudgeable) == 0 {
+				if len(got) != 1 || !got[0].Unreadable() {
 					t.Fatalf("want one call that cannot be judged, got %+v", got)
 				}
 				return
@@ -183,7 +183,7 @@ func TestFindPRCallsLoopsAndSubstitutions(t *testing.T) {
 			}
 			n := 0
 			for _, c := range got {
-				if len(c.Unjudgeable) > 0 {
+				if c.Unreadable() {
 					n++
 				}
 			}

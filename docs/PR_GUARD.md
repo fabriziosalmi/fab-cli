@@ -37,10 +37,13 @@ The search of GitHub can take a while to show a new pull request, and several pu
 
 ## What fab cannot read is stopped
 
-A `gh pr create` passes only when fab can read its target and its body. It is stopped, with the reason, when:
+A `gh pr create` passes only when fab can read its target, and, on somebody else's repository, its body. On somebody else's repository it is stopped, with the reason, when:
 
 - the body comes from `--web`, `--editor`, `--fill`, `--fill-first`, `--fill-verbose`, `--template`, `--recover`, standard input (`--body-file -`), a variable, or a command substitution other than `"$(cat <<'EOF' ... EOF)"`;
-- `--body-file` names a file that does not exist yet: write it in a command before;
+- `--body-file` names a file that does not exist yet: write it in a command before.
+
+On any repository, your own included, it is stopped when:
+
 - `--repo` or `GH_REPO` comes from an expansion, or the command runs in a directory set by one;
 - a flag is not one of those of `gh pr create` 2.105;
 - one command opens more than one pull request;
@@ -52,7 +55,7 @@ A `gh pr create` passes only when fab can read its target and its body. It is st
 
 The commands inside a command substitution, `$(...)` or backquotes, are judged like the others: `url=$(gh pr create ...)` is a pull request. A substitution that fab cannot read, in an unquoted here-document or in `${X:-...}`, stops the command when it may open a pull request.
 
-Every other command passes at once, without the network. On this Mac a command that is not a `gh` call costs about 11 ms, the time `fab` takes to start.
+Every other command passes at once, without the network. On this Mac a command that is not a `gh` call costs about 5 ms, the time `fab` takes to start (median of 200 runs on 2026-12-20, the slowest 5% under 7 ms).
 
 ## Install
 
